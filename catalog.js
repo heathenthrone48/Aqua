@@ -1,6 +1,6 @@
 /* Shared product metadata. Keep prices and names in sync with the storefront. */
 window.NEER_CATALOG = {
-"Bisleri 20L Can": { "name": "Bisleri 20L Can", "price": 100.0, "image": "images/bisleri-20l-1.png" , "mrp": 100},
+"Bisleri 20L Can": { "name": "Bisleri 20L Can", "price": 100.0, "image": "images/bisleri-20l-1.png.webp" , "mrp": 100},
 "Bisleri 1L Case": { "name": "Bisleri 1L Case", "price": 150.0, "image": "images/bisleri-1l-1.png.webp" , "mrp": 240, "caseQty": 12},
 "Bailey 1L Case": { "name": "Bailey 1L Case", "price": 150.0, "image": "images/bailley-1l-1.png.webp", "mrp": 240, "caseQty": 12 },
 "Kinley 1L Case": { "name": "Kinley 1L Case", "price": 230.0, "image": "images/kinley-1l-1.png" , "mrp": 300, "caseQty": 15},
