@@ -1,7 +1,8 @@
 {
   "name": "neerbeku",
   "main": "worker.js",
-  "secrets": { "required": ["ORS_API_KEY", "ADMIN_GOOGLE_EMAILS"] },
+  "keep_vars": true,
+  "secrets": { "required": ["ORS_API_KEY"] },
   "compatibility_date": "2026-09-22",
   "assets": {
     "directory": ".",
