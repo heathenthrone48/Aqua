@@ -1,0 +1,8 @@
+<resources>
+    <style name="NeerTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#57134F</item>
+        <item name="android:windowBackground">#FAF6F2</item>
+        <item name="android:statusBarColor">#FAF6F2</item>
+        <item name="android:navigationBarColor">#FAF6F2</item>
+    </style>
+</resources>
