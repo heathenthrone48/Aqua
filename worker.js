@@ -135,6 +135,70 @@ async function hasAdminAccess(request, env) {
   return !!(user?.google_sub && email?.endsWith("@gmail.com") && approved.has(email));
 }
 
+async function getDispatchUser(request, env) {
+  const user = await getCurrentUser(request, env);
+  const email = user?.email?.toLowerCase();
+  const staff = (env.DISPATCH_GOOGLE_EMAILS || "").split(",").map(value => value.trim().toLowerCase());
+  return email && (adminGoogleEmails(env).has(email) || staff.includes(email)) ? user : null;
+}
+
+async function dispatchApi(request, env, url) {
+  const user = await getDispatchUser(request, env);
+  if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
+    return json({ signedIn: Boolean(user), clientId: env.GOOGLE_CLIENT_ID });
+  }
+  if (!user) return json({ error: "Sign in with an approved Google account." }, 401);
+
+  if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
+    const day = url.searchParams.get("day") || "";
+    const start = Date.parse(day + "T00:00:00+05:30") / 1000;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isSafeInteger(start) ||
+        new Date((start + 19800) * 1000).toISOString().slice(0, 10) !== day) {
+      return json({ error: "Invalid order date." }, 400);
+    }
+    const offset = Number(url.searchParams.get("offset") || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Invalid page." }, 400);
+    const { results } = await env.DB.prepare(`
+      SELECT o.order_id, o.created_at, o.customer_name, o.phone, o.address, o.items_json,
+             o.total_amount, o.delivery_window, o.order_json, d.decision
+      FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+      WHERE o.created_at >= ? AND o.created_at < ?
+      ORDER BY o.created_at DESC, o.order_id DESC LIMIT 101 OFFSET ?`)
+      .bind(start, start + 86400, offset).all();
+    return json({
+      nextOffset: results.length > 100 ? offset + 100 : null,
+      orders: results.slice(0, 100).map(row => {
+        const items = JSON.parse(row.items_json || "[]");
+        const details = JSON.parse(row.order_json || "{}");
+        return {
+          id: row.order_id, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
+          address: row.address, items, total: row.total_amount, window: row.delivery_window,
+          latitude: details.latitude, longitude: details.longitude, decision: row.decision
+        };
+      })
+    });
+  }
+
+  if (url.pathname === "/api/dispatch/decision" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    if (typeof data?.orderId !== "string" || !/^[A-Za-z0-9_-]{3,80}$/.test(data.orderId) ||
+        !["accepted", "declined"].includes(data.decision)) {
+      return json({ error: "Invalid order or decision." }, 400);
+    }
+    await env.DB.prepare(`
+      INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at)
+      SELECT order_id, ?, ?, ? FROM orders WHERE order_id = ?
+      ON CONFLICT(order_id) DO NOTHING`)
+      .bind(data.decision, user.google_sub, Math.floor(Date.now() / 1000), data.orderId).run();
+    const result = await env.DB.prepare("SELECT decision FROM dispatch_decisions WHERE order_id = ?")
+      .bind(data.orderId).first();
+    if (!result) return json({ error: "Order not found." }, 404);
+    return json(result, result.decision === data.decision ? 200 : 409);
+  }
+
+  return json({ error: "Not found" }, 404);
+}
+
 function normalizeOrder(data) {
   const orderId = String(data.orderId || data.orderID || "").trim();
   const name = String(data.name || "").trim();
@@ -410,7 +474,12 @@ export default {
 
 
     if (!url.pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(request);
+      const response = await env.ASSETS.fetch(request);
+      if (!url.pathname.startsWith("/dispatch")) return response;
+      const headers = new Headers(response.headers);
+      headers.set("Cache-Control", "no-cache");
+      headers.set("X-Robots-Tag", "noindex");
+      return new Response(response.body, { status: response.status, headers });
     }
 
     try {
@@ -421,6 +490,8 @@ export default {
       ) {
         return json({ error: "Invalid origin" }, 403);
       }
+
+      if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url);
 
       if (url.pathname === "/api/delivery/route" && request.method === "POST") {
         let data;
@@ -842,7 +913,8 @@ export default {
       console.error("Worker request failed:", error);
       return json({ error: url.pathname === "/api/orders"
         ? "Order could not be saved. Please try again or call the store before placing another order."
-        : "Stock service unavailable" }, 503);
+        : url.pathname.startsWith("/api/dispatch/") ? "Dispatch service unavailable. Try again."
+          : "Stock service unavailable" }, 503);
     }
   }
 };
