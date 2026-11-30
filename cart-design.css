@@ -1241,6 +1241,8 @@ body.cart-page{color:#20384d}
   }
 
   .shop-page .water-card .card-bottom {
+    display: grid;
+    align-items: center;
     min-width: 0;
     grid-template-columns: 30px minmax(0, 1fr) 30px;
   }
@@ -1285,6 +1287,7 @@ body.cart-page{color:#20384d}
   }
 
   .shop-page .water-card .card-bottom {
+    display: grid;
     grid-template-columns: 26px minmax(0, 1fr) 26px;
     gap: 3px;
   }
