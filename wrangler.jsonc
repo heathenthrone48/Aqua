@@ -1,7 +1,7 @@
 {
   "name": "neerbeku",
   "main": "worker.js",
-  "secrets": { "required": ["ORS_API_KEY"] },
+  "secrets": { "required": ["ORS_API_KEY", "ADMIN_GOOGLE_EMAILS"] },
   "compatibility_date": "2026-09-22",
   "assets": {
     "directory": ".",
@@ -43,6 +43,7 @@
   },
   "vars": {
     "MAINTENANCE_MODE": "false",
+    "ADMIN_AUTH_MODE": "google",
     "GOOGLE_CLIENT_ID": "851382474898-i55srvunioh0mgc4gv46bgh0mbf2u73g.apps.googleusercontent.com"
   },
   "services": [
