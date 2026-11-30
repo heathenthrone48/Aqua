@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#391633">
+  <meta name="robots" content="noindex">
+  <title>NeerBeku Dispatch</title>
+  <link rel="icon" href="/images/favicon.png">
+  <link rel="manifest" href="/dispatch.webmanifest">
+  <link rel="stylesheet" href="/dispatch.css">
+  <script src="/dispatch.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="/images/favicon.png" alt="" width="44" height="44">
+    <div><span>NeerBeku</span><h1>Dispatch</h1></div>
+    <button id="install" hidden>Install app</button>
+    <button id="logout" hidden>Sign out</button>
+  </header>
+  <main>
+    <p id="status" role="status" aria-live="polite">Connecting to NeerBeku…</p>
+    <section id="login" hidden aria-label="Staff sign-in">
+      <h2>Staff sign-in</h2>
+      <p>Use your approved Google account to view orders.</p>
+      <div id="google-login"></div>
+      <button id="switch-account" hidden>Switch account</button>
+    </section>
+    <section id="dispatch" hidden aria-labelledby="queue-title">
+      <div class="toolbar">
+        <div><h2 id="queue-title">Order queue</h2><span class="muted">India time</span></div>
+        <button id="refresh">Refresh</button>
+      </div>
+      <div class="toolbar controls">
+        <label>Order date <input id="day" type="date"></label>
+        <button id="today">Today</button>
+      </div>
+      <div id="orders"></div>
+    </section>
+  </main>
+</body>
+</html>

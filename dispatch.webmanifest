@@ -1,0 +1,14 @@
+{
+  "id": "/dispatch",
+  "name": "NeerBeku Dispatch",
+  "short_name": "Dispatch",
+  "start_url": "/dispatch.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f3f6",
+  "theme_color": "#391633",
+  "icons": [
+    { "src": "/images/dispatch-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/images/dispatch-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
