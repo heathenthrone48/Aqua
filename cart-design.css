@@ -1150,3 +1150,148 @@ body.cart-page{color:#20384d}
 .cart-bulk-unlocked{background:#eaf8f1;border:1px solid #b8e7ce;color:#176b43}
 .cart-bulk-progress{background:#eef7ff;border:1px solid #c8e4fa;color:#155b8c}
 .cart-bulk-deal b{font-weight:800}
+
+/* Mobile storefront layout safeguards: keep the header and product cards inside the viewport. */
+@media (max-width: 580px) {
+  .store-header .store-header-inner {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    padding: 9px 12px;
+  }
+
+  .store-header .store-brand {
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+  }
+
+  .store-header .store-logo {
+    width: min(190px, 100%);
+    max-width: 100%;
+    height: 48px;
+  }
+
+  /* The tagline is nested inside .store-brand, not a direct child of the grid. */
+  .store-header .store-brand .store-tagline {
+    display: block;
+    width: 100%;
+    max-width: 190px;
+    margin: 0;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: clamp(.625rem, 2.65vw, .75rem);
+    line-height: 1.25;
+    letter-spacing: 0;
+  }
+
+  .store-header .store-help {
+    min-width: 0;
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .store-header .store-contact {
+    gap: 5px;
+  }
+
+  .store-header .store-contact-link {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+  }
+
+  .store-header .store-cart {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 36px;
+    min-height: 38px;
+    padding: 6px;
+  }
+
+  .shop-page .water-grid {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shop-page .water-card {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .shop-page .water-card .product-clickable-area,
+  .shop-page .water-card .water-price-block,
+  .shop-page .water-card .water-price-top {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .shop-page .water-card .water-title,
+  .shop-page .water-card .water-case-meta {
+    overflow-wrap: anywhere;
+  }
+
+  .shop-page .water-card .water-price-top {
+    flex-wrap: wrap;
+    gap: 3px 6px;
+  }
+
+  .shop-page .water-card .card-bottom {
+    min-width: 0;
+    grid-template-columns: 30px minmax(0, 1fr) 30px;
+  }
+
+  .shop-page .water-card .card-qty-btn,
+  .shop-page .water-card .add-cart-btn {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .store-header .store-header-inner {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+
+  .store-header .store-logo {
+    width: min(150px, 100%);
+    height: 42px;
+  }
+
+  .store-header .store-brand .store-tagline {
+    max-width: 150px;
+    font-size: .625rem;
+  }
+
+  .store-header .store-contact {
+    gap: 3px;
+  }
+
+  .store-header .store-contact-link {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+
+  .store-header .store-cart {
+    min-width: 32px;
+    min-height: 34px;
+    padding: 4px;
+  }
+
+  .shop-page .water-card .card-bottom {
+    grid-template-columns: 26px minmax(0, 1fr) 26px;
+    gap: 3px;
+  }
+}
+
+@media (max-width: 340px) {
+  .shop-page .water-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
