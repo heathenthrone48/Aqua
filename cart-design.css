@@ -1298,3 +1298,26 @@ body.cart-page{color:#20384d}
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Keep the dynamically-added bulk discount note inside narrow mobile product cards. */
+@media (max-width: 620px) {
+  .shop-page .water-card .water-price-block {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .shop-page .water-card .bulk-price-note {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin-top: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    line-height: 1.35;
+  }
+}
