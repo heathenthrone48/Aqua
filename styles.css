@@ -1405,3 +1405,19 @@
   .shop-page .seo-support-copy h2 { font-size: 1rem; }
   .shop-page .seo-support-copy p { font-size: .84rem; line-height: 1.6; }
 }
+
+
+/* Keep the dynamic bulk-discount note on its own full-width grid row.
+   Without an explicit span, its text expands the price column and pushes MRP outside the card. */
+.shop-page .water-card .water-price-block > .bulk-price-note {
+  grid-column: 1 / -1;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-height: 1.35;
+}
