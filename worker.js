@@ -264,7 +264,11 @@ async function deliveryRoute(data, env) {
   if (results.some(result => result === null)) {
     return json({ error: "Could not calculate road distance from both delivery hubs. Please try again." }, 502);
   }
-  const productNames = Array.isArray(data.productNames) ? data.productNames.map(name => String(name)) : [];
+  const productNames = Array.isArray(data.productNames)
+    ? data.productNames.map(name => String(name))
+    : Array.isArray(data.items)
+      ? data.items.map(item => String(item?.productId || item?.name || ""))
+      : [];
   const hub2Eligible = productNames.length > 0 && productNames.every(name => name === "Bisleri 20L Can");
   const eligible = results.filter(hub => hub.id === "hub1" || hub2Eligible);
   const selected = eligible.filter(hub => hub.withinServiceArea)
