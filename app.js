@@ -155,7 +155,7 @@ document.addEventListener('deliverylocationchange', () => {
       document.getElementById('modalBadge').innerText = badge;
       document.getElementById('modalTitle').innerText = title;
       document.getElementById('modalSubtitle').innerText = desc;
-      document.getElementById('modalPrice').innerHTML = `₹${price} <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ unit</span><small style="display:block;color:#087eaf;font-weight:700;margin-top:6px;">Buy 5+ of this product and save ₹${getBulkDiscount(name)} per unit</small>`;
+      document.getElementById('modalPrice').innerHTML = `₹${price} <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ unit</span>${BULK_DISCOUNT_PRODUCTS.has(name) ? `<small style="display:block;color:#087eaf;font-weight:700;margin-top:6px;">Bulk Deal – Buy ${BULK_DISCOUNT_MIN_QTY} or more and save ₹${getBulkDiscount(name)} on each!</small>` : ''}`;
       document.getElementById('modalImg').src = img;
       setProductQuantity(document.getElementById('modalQtyVal'), document.getElementById('modalAddToCartBtn'), Number(card.querySelector('.card-qty-value').textContent));
 
@@ -643,7 +643,7 @@ document.addEventListener('deliverylocationchange', () => {
         if (card.querySelector('.bulk-price-note')) return;
         const note = document.createElement('small');
         note.className = 'bulk-price-note';
-        note.textContent = 'Buy 5+ of this product and save ₹' + getBulkDiscount(card.dataset.name) + ' per unit';
+        note.textContent = 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(card.dataset.name) + ' on each!';
         card.querySelector('.water-price-block')?.appendChild(note);
       });
     }
@@ -884,7 +884,7 @@ document.addEventListener('deliverylocationchange', () => {
             const bulkMessage = bulkUnlocked
               ? '<div class="cart-bulk-deal cart-bulk-unlocked"><strong>✓ Bulk price unlocked</strong><span><s>' + money(regularPrice) + '</s> <b>' + money(item.price) + ' each</b> · You save ' + money(bulkDiscount) + ' per unit</span></div>'
               : hasBulkDeal
-                ? '<div class="cart-bulk-deal cart-bulk-progress"><strong>Buy ' + BULK_DISCOUNT_MIN_QTY + '+ and save ₹' + bulkDiscount + ' per unit</strong><span>Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock <b>' + money(bulkPrice) + ' each</b></span></div>'
+                ? '<div class="cart-bulk-deal cart-bulk-progress"><strong>Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + bulkDiscount + ' on each!</strong><span>Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock <b>' + money(bulkPrice) + ' each</b></span></div>'
                 : '';
             return '<article class="checkout-item">' +
               '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '">' +
