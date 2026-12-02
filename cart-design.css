@@ -1142,3 +1142,25 @@ body.cart-page{color:#20384d}
 .cart-page .submit-btn[aria-busy="true"] { cursor: wait; }
 .place-order-feedback { color: #9e2b26; font-size: .875rem; margin: 0 0 .5rem; }
 .place-order-feedback:empty { margin: 0; }
+
+
+/* Bulk-buy offer labels */
+.bulk-price-note {
+  display: block;
+  margin-top: 7px;
+  color: #087eaf;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+.cart-bulk-deal {
+  display: block;
+  margin: 7px 0 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #eaf8f0;
+  color: #176b43;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
