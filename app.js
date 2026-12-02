@@ -788,7 +788,13 @@ document.addEventListener('deliverylocationchange', () => {
           list.innerHTML = items.map(item =>
             '<article class="checkout-item">' +
               '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '">' +
-              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + money(item.price) + ' each</p><strong class="checkout-line-total">' + money(item.price * item.qty) + '</strong>' +
+              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + money(item.price) + ' each</p>' +
+                (BULK_DISCOUNT_PRODUCTS.has(item.name) ? '<small class="cart-bulk-deal">' +
+                  (item.qty >= BULK_DISCOUNT_MIN_QTY
+                    ? '✓ Bulk price unlocked — save ₹' + getBulkDiscount(item.name) + ' on each!'
+                    : 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(item.name) + ' on each. Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock.')
+                  + '</small>' : '') +
+                '<strong class="checkout-line-total">' + money(item.price * item.qty) + '</strong>' +
                 '<div class="checkout-item-actions"><div class="checkout-qty"><button type="button" data-cart-action="minus" data-product="' + escapeHtml(item.name) + '" aria-label="Decrease ' + escapeHtml(item.name) + ' quantity">−</button><span>' + item.qty + '</span><button type="button" data-cart-action="plus" data-product="' + escapeHtml(item.name) + '" aria-label="Increase ' + escapeHtml(item.name) + ' quantity">+</button></div>' +
                 '<button type="button" class="checkout-remove" data-cart-action="remove" data-product="' + escapeHtml(item.name) + '">Remove</button></div>' +
               '</div>' +
