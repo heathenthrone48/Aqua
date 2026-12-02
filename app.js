@@ -533,6 +533,31 @@ document.addEventListener('deliverylocationchange', () => {
       }
     }
 
+    const BULK_DISCOUNT_PRODUCTS = new Set([
+      'Bisleri 20L Can', 'Bisleri 5L Bottle',
+      'Bisleri 1L Case', 'Bisleri 2L Case', 'Bisleri 500ml Case',
+      'Bailey 10L Can', 'Bailey 5L Can', 'Bailey 1L Case', 'Bailey 2L Case',
+      'Kinley 1L Case', 'Kinley 2L Case'
+    ]);
+    const BULK_DISCOUNT_MIN_QTY = 5;
+    const BULK_DISCOUNT_PER_UNIT = 5;
+    const BULK_DISCOUNT_BY_PRODUCT = { 'Bisleri 5L Bottle': 3, 'Bailey 5L Can': 3 };
+    function getBulkDiscount(name) { return BULK_DISCOUNT_BY_PRODUCT[name] ?? BULK_DISCOUNT_PER_UNIT; }
+    function getCartUnitPrice(name, quantity) {
+      const basePrice = Number(catalog[name]?.price || 0);
+      return BULK_DISCOUNT_PRODUCTS.has(name) && quantity >= BULK_DISCOUNT_MIN_QTY
+        ? Math.max(0, basePrice - getBulkDiscount(name)) : basePrice;
+    }
+    function updateBulkPriceNotes() {
+      document.querySelectorAll('.water-card').forEach(card => {
+        if (!BULK_DISCOUNT_PRODUCTS.has(card.dataset.name) || card.querySelector('.bulk-price-note')) return;
+        const note = document.createElement('small');
+        note.className = 'bulk-price-note';
+        note.textContent = 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(card.dataset.name) + ' on each!';
+        card.querySelector('.water-price-block')?.appendChild(note);
+      });
+    }
+    updateBulkPriceNotes();
     function normalizeCart(value) {
       const clean = {};
       if (!value || typeof value !== 'object') return clean;
@@ -540,7 +565,8 @@ document.addEventListener('deliverylocationchange', () => {
         if (!Object.hasOwn(catalog, name) || !item) continue;
         const qty = Number(item.qty);
         if (!Number.isInteger(qty) || qty < 1) continue;
-        clean[name] = { ...catalog[name], qty: Math.min(MAX_PRODUCT_QUANTITY, qty) };
+        const safeQty = Math.min(MAX_PRODUCT_QUANTITY, qty);
+        clean[name] = { ...catalog[name], price: getCartUnitPrice(name, safeQty), qty: safeQty };
       }
       return clean;
     }
@@ -633,6 +659,7 @@ document.addEventListener('deliverylocationchange', () => {
         return;
       }
       cart[name].qty = qty;
+      cart[name].price = getCartUnitPrice(name, qty);
       renderCart();
     }
 
@@ -667,10 +694,10 @@ document.addEventListener('deliverylocationchange', () => {
         return;
       }
       if (cart[name]) {
-        cart[name].price = price;
         cart[name].qty = existingQty + qty;
+        cart[name].price = getCartUnitPrice(name, cart[name].qty);
       } else {
-        cart[name] = { ...catalog[name], price, qty };
+        cart[name] = { ...catalog[name], price: getCartUnitPrice(name, qty), qty };
       }
 
       button.classList.add('is-added');
@@ -761,7 +788,13 @@ document.addEventListener('deliverylocationchange', () => {
           list.innerHTML = items.map(item =>
             '<article class="checkout-item">' +
               '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '">' +
-              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + money(item.price) + ' each</p><strong class="checkout-line-total">' + money(item.price * item.qty) + '</strong>' +
+              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + money(item.price) + ' each</p>' +
+                (BULK_DISCOUNT_PRODUCTS.has(item.name) ? '<small class="cart-bulk-deal">' +
+                  (item.qty >= BULK_DISCOUNT_MIN_QTY
+                    ? '✓ Bulk price unlocked — save ₹' + getBulkDiscount(item.name) + ' on each!'
+                    : 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(item.name) + ' on each. Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock.')
+                  + '</small>' : '') +
+                '<strong class="checkout-line-total">' + money(item.price * item.qty) + '</strong>' +
                 '<div class="checkout-item-actions"><div class="checkout-qty"><button type="button" data-cart-action="minus" data-product="' + escapeHtml(item.name) + '" aria-label="Decrease ' + escapeHtml(item.name) + ' quantity">−</button><span>' + item.qty + '</span><button type="button" data-cart-action="plus" data-product="' + escapeHtml(item.name) + '" aria-label="Increase ' + escapeHtml(item.name) + ' quantity">+</button></div>' +
                 '<button type="button" class="checkout-remove" data-cart-action="remove" data-product="' + escapeHtml(item.name) + '">Remove</button></div>' +
               '</div>' +
