@@ -1,7 +1,7 @@
 <manifest package="com.neerbeku.team.dispatch.googlebeta" xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
     <queries><intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent><intent><action android:name="android.intent.action.VIEW"/><data android:scheme="https"/></intent></queries>
-    <application android:label="NeerBeku Dispatch" android:theme="@style/NeerTheme"
+    <application android:label="NeerBeku Dispatch" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/NeerTheme"
         android:usesCleartextTraffic="false" android:allowBackup="false">
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>
         <activity android:name="com.neerbeku.team.OrdersActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
