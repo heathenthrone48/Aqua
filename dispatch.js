@@ -12,7 +12,40 @@ const indiaTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit'
 });
 const price = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-const states = { accepted: 'Accepted', declined: 'Declined' };
+const stages = [['new', 'New'], ['packing', 'Packing'], ['out', 'Out'], ['done', 'Done'], ['declined', 'Declined']];
+let selectedStage = 'new';
+let orderList = [];
+const expanded = new Set();
+
+function orderStage(order) {
+  if (!order.decision) return 'new';
+  return order.decision === 'declined' ? 'declined' : order.stage || 'packing';
+}
+
+function renderBoard() {
+  const counts = Object.fromEntries(stages.map(([key]) => [key, 0]));
+  for (const order of orderList) counts[orderStage(order)]++;
+  for (const key of ['new', 'out', 'done']) get('count-' + key).textContent = counts[key];
+  for (const button of get('stages').children) {
+    const key = button.dataset.stage;
+    button.lastElementChild.textContent = counts[key];
+    button.setAttribute('aria-pressed', String(key === selectedStage));
+  }
+  const visible = orderList.filter(order => orderStage(order) === selectedStage);
+  orders.replaceChildren(...visible.map(orderCard));
+  if (!visible.length) orders.append(element('p', 'No orders in this stage.', 'empty'));
+}
+
+for (const [key, label] of stages) {
+  const button = element('button', label);
+  button.dataset.stage = key;
+  button.append(element('span', '0'));
+  button.onclick = () => {
+    selectedStage = key;
+    renderBoard();
+  };
+  get('stages').append(button);
+}
 let requestVersion = 0;
 let sessionVersion = 0;
 let googleReady;
@@ -44,7 +77,10 @@ async function api(path, data) {
 function showLogin(message) {
   sessionVersion++;
   requestVersion++;
-  orders.replaceChildren();
+  orderList = [];
+  expanded.clear();
+  selectedStage = 'new';
+  renderBoard();
   queue.hidden = true;
   get('logout').hidden = true;
   get('login').hidden = false;
@@ -123,20 +159,23 @@ function actionLink(text, href) {
   return link;
 }
 
-function orderCard(order, expanded) {
+function orderCard(order) {
   const card = element('article');
-  card.dataset.id = order.id;
+  const stage = orderStage(order);
+  const meta = element('div', '', 'order-top muted');
+  meta.append(element('span', order.id, 'badge'),
+    element('span', order.window || indiaTime.format(order.createdAt * 1000)));
   const top = element('div', '', 'order-top');
-  const badge = element('span', states[order.decision] || 'Pending', 'badge');
-  badge.dataset.state = order.decision || 'pending';
-  top.append(element('h3', order.name), badge);
-  const timing = [order.id, order.window, indiaTime.format(order.createdAt * 1000)].filter(Boolean);
+  top.append(element('h3', order.name), element('strong', price.format(order.total)));
+  const items = element('p', order.items.map(item => item.name + ' × ' + item.quantity).join(', '), 'muted');
   const info = element('details');
-  info.open = expanded;
+  info.open = expanded.has(order.id);
+  info.ontoggle = () => {
+    if (!info.isConnected) return;
+    if (info.open) expanded.add(order.id);
+    else expanded.delete(order.id);
+  };
   info.append(element('summary', 'Order details'), element('p', order.address));
-  const items = element('ul');
-  for (const item of order.items) items.append(element('li', item.name + ' × ' + item.quantity));
-  info.append(items, element('p', price.format(order.total)));
   const contact = element('div', '', 'actions');
   const phone = (order.phone || '').replace(/[^0-9+]/g, '');
   if (/^\+?\d{5,20}$/.test(phone)) contact.append(actionLink('Call', 'tel:' + phone));
@@ -149,32 +188,48 @@ function orderCard(order, expanded) {
     contact.append(map);
   }
   info.append(contact);
-  card.append(top, element('p', timing.join(' · '), 'muted'), info);
-  if (!order.decision) {
-    const actions = element('div', '', 'actions');
-    const accept = element('button', 'Accept', 'accept');
+  card.append(meta, top, items);
+  if (stage !== 'declined') {
+    const progress = element('div', '', 'progress');
+    const step = stages.findIndex(([key]) => key === stage);
+    progress.setAttribute('role', 'img');
+    progress.setAttribute('aria-label', 'Order stage: ' + stages[step][1]);
+    for (let index = 0; index < 4; index++) progress.append(element('span', '', index <= step ? 'filled' : ''));
+    card.append(progress);
+  }
+  const actions = element('div', '', 'actions order-actions');
+  if (stage === 'new') {
+    const accept = element('button', 'Accept and start packing', 'primary');
     const decline = element('button', 'Decline', 'decline');
-    accept.onclick = () => decide(order, 'accepted', [accept, decline]);
+    accept.onclick = () => updateOrder('decision', { orderId: order.id, decision: 'accepted' }, actions);
     decline.onclick = () => {
-      if (confirm('Decline order ' + order.id + '?')) decide(order, 'declined', [accept, decline]);
+      if (confirm('Decline order ' + order.id + '?')) {
+        updateOrder('decision', { orderId: order.id, decision: 'declined' }, actions);
+      }
     };
     actions.append(accept, decline);
-    card.append(actions);
+  } else if (stage === 'packing' || stage === 'out') {
+    const button = element('button', stage === 'packing' ? 'Mark out for delivery' : 'Mark delivered', 'primary');
+    button.onclick = () => updateOrder('stage', { orderId: order.id, stage: stage === 'packing' ? 'out' : 'done' }, actions);
+    actions.append(button);
   }
+  if (actions.childElementCount) card.append(actions);
+  card.append(info);
   return card;
 }
 
-async function decide(order, decision, buttons) {
+async function updateOrder(endpoint, payload, actions) {
+  const buttons = actions.querySelectorAll('button');
   const version = sessionVersion;
   for (const button of buttons) button.disabled = true;
   try {
-    await api('/api/dispatch/decision', { orderId: order.id, decision });
+    await api('/api/dispatch/' + endpoint, payload);
     if (version === sessionVersion) await refresh();
   } catch (error) {
     if (version !== sessionVersion) return;
     if (error.status === 409) {
       await refresh();
-      if (version === sessionVersion) status.textContent = 'Another staff member already handled this order.';
+      if (version === sessionVersion) status.textContent = 'The order changed. The board has been refreshed.';
     } else {
       handleError(error);
     }
@@ -195,7 +250,12 @@ function handleError(error) {
 async function refresh({ clear = false } = {}) {
   const version = ++requestVersion;
   const date = day.value;
-  if (clear) orders.replaceChildren();
+  get('queue-title').textContent = date === today() ? 'Today’s orders' : 'Orders by date';
+  if (clear) {
+    orderList = [];
+    expanded.clear();
+    renderBoard();
+  }
   if (!date) {
     status.textContent = 'Choose an order date.';
     return;
@@ -210,8 +270,8 @@ async function refresh({ clear = false } = {}) {
       list.push(...page.orders);
       offset = page.nextOffset;
     } while (offset !== null);
-    const expanded = new Set([...orders.querySelectorAll('details[open]')].map(node => node.closest('article').dataset.id));
-    orders.replaceChildren(...list.map(order => orderCard(order, expanded.has(order.id))));
+    orderList = list;
+    renderBoard();
     status.textContent = list.length ? list.length + (list.length === 1 ? ' order' : ' orders') : 'No orders for this date.';
   } catch (error) {
     if (version === requestVersion) handleError(error);
