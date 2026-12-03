@@ -1166,9 +1166,12 @@ body.cart-page{color:#20384d}
 }
 
 
-/* Keep bulk-buy messaging on its own full-width row in product cards.
-   The price and offer must never compete for the same narrow flex row. */
+/* Match the staging product-card offer layout on the live storefront:
+   keep the price on its own line and the bulk offer directly underneath. */
 .shop-page .water-card .water-price-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   min-width: 0;
   max-width: 100%;
 }
@@ -1180,13 +1183,13 @@ body.cart-page{color:#20384d}
   min-width: 0;
   box-sizing: border-box;
   margin: 8px 0 0;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: #eaf8f0;
-  color: #176b43;
-  font-size: 11px;
-  font-weight: 750;
-  line-height: 1.35;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #20364d;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: normal;
