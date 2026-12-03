@@ -160,7 +160,7 @@ async function dispatchApi(request, env, url) {
     if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Invalid page." }, 400);
     const { results } = await env.DB.prepare(`
       SELECT o.order_id, o.created_at, o.customer_name, o.phone, o.address, o.items_json,
-             o.total_amount, o.delivery_window, o.order_json, d.decision
+             o.total_amount, o.delivery_window, o.order_json, d.decision, d.fulfillment_stage
       FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
       WHERE o.created_at >= ? AND o.created_at < ?
       ORDER BY o.created_at DESC, o.order_id DESC LIMIT 101 OFFSET ?`)
@@ -173,7 +173,7 @@ async function dispatchApi(request, env, url) {
         return {
           id: row.order_id, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
           address: row.address, items, total: row.total_amount, window: row.delivery_window,
-          latitude: details.latitude, longitude: details.longitude, decision: row.decision
+          latitude: details.latitude, longitude: details.longitude, decision: row.decision, stage: row.fulfillment_stage
         };
       })
     });
@@ -194,6 +194,27 @@ async function dispatchApi(request, env, url) {
       .bind(data.orderId).first();
     if (!result) return json({ error: "Order not found." }, 404);
     return json(result, result.decision === data.decision ? 200 : 409);
+  }
+
+  if (url.pathname === "/api/dispatch/stage" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    const previous = new Map([["out", "packing"], ["done", "out"]]).get(data?.stage);
+    if (!previous || typeof data?.orderId !== "string" || !/^[A-Za-z0-9_-]{3,80}$/.test(data.orderId)) {
+      return json({ error: "Invalid order or stage." }, 400);
+    }
+    const updated = await env.DB.prepare(`
+      UPDATE dispatch_decisions SET fulfillment_stage = ?
+      WHERE order_id = ? AND decision = 'accepted'
+        AND COALESCE(fulfillment_stage, 'packing') = ?
+      RETURNING fulfillment_stage AS stage`)
+      .bind(data.stage, data.orderId, previous).first();
+    if (updated) return json(updated);
+    const existing = await env.DB.prepare(
+      "SELECT fulfillment_stage AS stage FROM dispatch_decisions WHERE order_id = ? AND decision = 'accepted'"
+    ).bind(data.orderId).first();
+    return existing?.stage === data.stage
+      ? json(existing)
+      : json({ error: "This order is no longer at the expected stage." }, 409);
   }
 
   return json({ error: "Not found" }, 404);
