@@ -160,13 +160,14 @@ function dispatchStaffAllowed(email, env) {
   const staff = (env.DISPATCH_GOOGLE_EMAILS || "").split(",").map(value => value.trim().toLowerCase());
   return Boolean(normalized && (adminGoogleEmails(env).has(normalized) || staff.includes(normalized)));
 }
-async function sendDispatchPush(env, origin, keys) {
+async function sendDispatchPush(env, origin, keys, target = null) {
   const now = Math.floor(Date.now() / 1000);
   const { results = [] } = await env.DB.prepare(
     "SELECT p.endpoint, u.email FROM dispatch_push_subscriptions p " +
     "JOIN auth_sessions s ON s.token_hash = p.token_hash " +
-    "JOIN auth_users u ON u.google_sub = s.google_sub WHERE s.expires_at > ?"
-  ).bind(now).all();
+    "JOIN auth_users u ON u.google_sub = s.google_sub WHERE s.expires_at > ?" +
+    (target ? " AND p.endpoint = ? AND p.token_hash = ?" : "")
+  ).bind(...(target ? [now, target.endpoint, target.tokenHash] : [now])).all();
   const rows = results.filter(row => dispatchStaffAllowed(row.email, env) && dispatchPushEndpoint.test(row.endpoint));
   if (!rows.length) return;
   const key = await crypto.subtle.importKey("jwk", keys.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
@@ -180,7 +181,7 @@ async function sendDispatchPush(env, origin, keys) {
     await Promise.all(rows.slice(offset, offset + 10).map(async row => {
       try {
         const response = await fetch(row.endpoint, {
-          method: "POST", redirect: "error", headers: { Authorization: authorization, TTL: "300", Urgency: "high" },
+          method: "POST", redirect: "error", headers: { Authorization: authorization, TTL: target ? "45" : "300", Urgency: "high" },
           signal: AbortSignal.timeout(6000)
         });
         if (response.status === 404 || response.status === 410) {
@@ -200,7 +201,7 @@ async function getDispatchUser(request, env) {
   return dispatchStaffAllowed(user?.email, env) ? user : null;
 }
 
-async function dispatchApi(request, env, url) {
+async function dispatchApi(request, env, url, ctx) {
   const user = await getDispatchUser(request, env);
   if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
     return json({ signedIn: Boolean(user), clientId: env.GOOGLE_CLIENT_ID });
@@ -228,6 +229,26 @@ async function dispatchApi(request, env, url) {
         .bind(endpoint, tokenHash).run();
     }
     return json({ success: true });
+  }
+
+  if (url.pathname === "/api/dispatch/push-test" && request.method === "POST") {
+    const keys = dispatchPushKey(env);
+    if (!keys) return json({ error: "Order alerts are not configured." }, 503);
+    let data;
+    try { data = await request.json(); } catch { return json({ error: "Invalid subscription" }, 400); }
+    const endpoint = data?.endpoint;
+    if (typeof endpoint !== "string" || !dispatchPushEndpoint.test(endpoint)) {
+      return json({ error: "Enable order alerts on this device first." }, 400);
+    }
+    const tokenHash = await sha256Hex(readSessionToken(request));
+    const subscription = await env.DB.prepare("SELECT endpoint FROM dispatch_push_subscriptions WHERE endpoint = ? AND token_hash = ?")
+      .bind(endpoint, tokenHash).first();
+    if (!subscription) return json({ error: "Enable order alerts on this device first." }, 409);
+    ctx.waitUntil((async () => {
+      await scheduler.wait(8000);
+      await sendDispatchPush(env, url.origin, keys, { endpoint, tokenHash });
+    })().catch(() => console.warn("Dispatch test push failed")));
+    return json({ queued: true, delaySeconds: 8 }, 202);
   }
 
   if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
@@ -606,7 +627,7 @@ export default {
         return json({ error: "Invalid origin" }, 403);
       }
 
-      if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url);
+      if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url, ctx);
 
       if (url.pathname === "/api/delivery/route" && request.method === "POST") {
         let data;
