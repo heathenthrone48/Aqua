@@ -247,7 +247,11 @@ function handleError(error) {
   }
 }
 
-async function refresh({ clear = false } = {}) {
+const AUTO_REFRESH_MS = 20_000;
+let activeRefresh = null;
+
+async function refresh({ clear = false, quiet = false } = {}) {
+  if (quiet && activeRefresh !== null) return;
   const version = ++requestVersion;
   const date = day.value;
   get('queue-title').textContent = date === today() ? 'Today’s orders' : 'Orders by date';
@@ -257,10 +261,11 @@ async function refresh({ clear = false } = {}) {
     renderBoard();
   }
   if (!date) {
-    status.textContent = 'Choose an order date.';
+    if (!quiet) status.textContent = 'Choose an order date.';
     return;
   }
-  status.textContent = 'Refreshing orders…';
+  activeRefresh = version;
+  if (!quiet) status.textContent = 'Refreshing orders…';
   try {
     const list = [];
     let offset = 0;
@@ -270,12 +275,28 @@ async function refresh({ clear = false } = {}) {
       list.push(...page.orders);
       offset = page.nextOffset;
     } while (offset !== null);
-    orderList = list;
-    renderBoard();
-    status.textContent = list.length ? list.length + (list.length === 1 ? ' order' : ' orders') : 'No orders for this date.';
+    const changed = JSON.stringify(list) !== JSON.stringify(orderList);
+    if (!quiet || changed) {
+      orderList = list;
+      renderBoard();
+    }
+    const message = list.length ? list.length + (list.length === 1 ? ' order' : ' orders') : 'No orders for this date.';
+    if (status.textContent !== message) status.textContent = message;
   } catch (error) {
-    if (version === requestVersion) handleError(error);
+    if (version !== requestVersion) return;
+    if (!quiet || error.status === 401) {
+      handleError(error);
+    } else {
+      const message = 'Could not check for new orders. Retrying automatically.';
+      if (status.textContent !== message) status.textContent = message;
+    }
+  } finally {
+    if (activeRefresh === version) activeRefresh = null;
   }
+}
+
+function refreshVisibleQueue() {
+  if (!document.hidden && !queue.hidden && day.value) void refresh({ quiet: true });
 }
 
 day.value = today();
@@ -288,10 +309,8 @@ get('today').onclick = () => {
 get('refresh').onclick = () => refresh();
 get('logout').onclick = signOut;
 get('switch-account').onclick = signOut;
-setInterval(() => { if (!document.hidden && !queue.hidden) refresh(); }, 300000);
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !queue.hidden) refresh();
-});
+setInterval(refreshVisibleQueue, AUTO_REFRESH_MS);
+document.addEventListener('visibilitychange', refreshVisibleQueue);
 
 if (!matchMedia('(display-mode: standalone)').matches) get('install').hidden = false;
 window.addEventListener('beforeinstallprompt', event => {
