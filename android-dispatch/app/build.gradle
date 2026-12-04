@@ -10,7 +10,7 @@ android {
     compileSdk 35
     defaultConfig {
         applicationId 'com.neerbeku.team.dispatch.nativepush'
-        minSdk 23
+        minSdk 24
         targetSdk 35
         versionCode 19
         versionName '0.19'
