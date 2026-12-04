@@ -1,9 +1,11 @@
 'use strict';
 (() => {
-  const hint = new URLSearchParams(location.hash.slice(1)).get('native-alerts');
+  const params = new URLSearchParams(location.hash.slice(1));
+  const hint = params.get('native-alerts');
   if (hint !== null) {
-    // Strip the device registration token from the visible address and history immediately.
-    history.replaceState(history.state, '', location.pathname + location.search);
+    // Drop the device token without discarding the notification's order link.
+    params.delete('native-alerts');
+    history.replaceState(history.state, '', location.pathname + location.search + (params.size ? '#' + params : ''));
     try { sessionStorage.setItem('neerbeku-native-dispatch', hint); } catch {}
   }
   let deviceToken = hint;
@@ -11,11 +13,12 @@
     try { deviceToken = sessionStorage.getItem('neerbeku-native-dispatch'); } catch {}
   }
   if (deviceToken === null) return;
-  // Only the native launcher supplies a device token. Ordinary browsers get no test control.
+  document.getElementById('install').hidden = true;
 
   const board = document.getElementById('dispatch');
   const settings = document.getElementById('dispatch-alerts-settings');
   const feedback = document.getElementById('dispatch-alerts-status');
+  const result = document.getElementById('dispatch-alerts-result');
   const test = document.getElementById('dispatch-alerts-test');
   settings.hidden = false;
   let revision = 0;
@@ -33,24 +36,23 @@
     const current = ++revision;
     test.hidden = true;
     feedback.textContent = '';
-    if (board.hidden) {
-      settings.open = false;
-      return;
-    }
+    result.textContent = '';
+    if (board.hidden) return;
     if (deviceToken === 'off') {
-      feedback.textContent = 'Open Android Settings for NeerBeku Dispatch if notifications are off, then reopen the app.';
+      feedback.textContent = 'Alerts off. In Android Settings, allow notifications for NeerBeku Team, then reopen the app.';
       return;
     }
     if (!/^[A-Za-z0-9_.:-]{30,4096}$/.test(deviceToken)) {
-      feedback.textContent = 'Android alerts could not start. Reopen NeerBeku Dispatch to retry.';
+      feedback.textContent = 'Alerts not connected. Reopen NeerBeku Team to retry.';
       return;
     }
     try {
       await send('native-device');
       if (current !== revision) return;
+      feedback.textContent = 'Alerts on for this device.';
       test.hidden = false;
     } catch (error) {
-      if (current === revision) feedback.textContent = error.message || 'Could not set up Android alerts.';
+      if (current === revision) feedback.textContent = 'Alerts not connected. ' + (error.message || 'Reopen the app to retry.');
     }
   }
 
@@ -58,12 +60,12 @@
     const current = revision;
     if (board.hidden || test.hidden) return;
     test.disabled = true;
-    feedback.textContent = 'Sending an Android test alert…';
+    result.textContent = 'Sending an Android test alert…';
     try {
       await send('native-test');
-      if (current === revision) feedback.textContent = 'Google accepted the test. Check your Android notification tray.';
+      if (current === revision) result.textContent = 'Google accepted the test. Check your Android notification tray.';
     } catch (error) {
-      if (current === revision) feedback.textContent = error.message || 'Could not send the Android test.';
+      if (current === revision) result.textContent = error.message || 'Could not send the Android test.';
     } finally {
       setTimeout(() => { test.disabled = false; }, 20_000);
     }

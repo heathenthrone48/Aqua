@@ -332,6 +332,23 @@ async function getDispatchUser(request, env) {
   return dispatchStaffAllowed(user?.email, env) ? user : null;
 }
 
+const dispatchOrderId = /^[A-Za-z0-9_-]{3,80}$/;
+const dispatchDayPattern = /^\d{4}-\d{2}-\d{2}$/;
+const dispatchColumns = `o.order_id, o.created_at, o.customer_name, o.phone, o.address, o.items_json,
+  o.total_amount, o.delivery_window, o.order_json, d.decision, d.fulfillment_stage`;
+const dispatchJoin = `FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)`;
+
+function dispatchOrder(row, shiftDay = '') {
+  const details = JSON.parse(row.order_json || "{}");
+  return {
+    id: row.order_id, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
+    address: row.address, items: JSON.parse(row.items_json || "[]"), total: row.total_amount,
+    window: row.delivery_window, latitude: details.latitude, longitude: details.longitude,
+    decision: row.decision, stage: row.fulfillment_stage, deliveryDay: row.delivery_day || null,
+    carryover: Boolean(shiftDay && row.delivery_day < shiftDay)
+  };
+}
+
 async function dispatchApi(request, env, url, ctx) {
   const user = await getDispatchUser(request, env);
   if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
@@ -373,33 +390,63 @@ async function dispatchApi(request, env, url, ctx) {
     }
   }
 
+  // Keep the existing placed-date endpoint compatible with older APKs.
+  if (url.pathname === "/api/dispatch/order" && request.method === "GET") {
+    const id = url.searchParams.get("id") || "";
+    if (!dispatchOrderId.test(id)) return json({ error: "Invalid order reference." }, 400);
+    const row = await env.DB.prepare(`SELECT ${dispatchColumns} ${dispatchJoin} WHERE o.order_id = ?`).bind(id).first();
+    return row ? json({ order: dispatchOrder(row) }) : json({ error: "Order not found." }, 404);
+  }
+
   if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
     const day = url.searchParams.get("day") || "";
     const start = Date.parse(day + "T00:00:00+05:30") / 1000;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isSafeInteger(start) ||
+    if (!dispatchDayPattern.test(day) || !Number.isSafeInteger(start) ||
         new Date((start + 19800) * 1000).toISOString().slice(0, 10) !== day) {
       return json({ error: "Invalid order date." }, 400);
     }
     const offset = Number(url.searchParams.get("offset") || 0);
     if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Invalid page." }, 400);
-    const { results } = await env.DB.prepare(`
-      SELECT o.order_id, o.created_at, o.customer_name, o.phone, o.address, o.items_json,
-             o.total_amount, o.delivery_window, o.order_json, d.decision, d.fulfillment_stage
-      FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
-      WHERE o.created_at >= ? AND o.created_at < ?
-      ORDER BY o.created_at DESC, o.order_id DESC LIMIT 101 OFFSET ?`)
-      .bind(start, start + 86400, offset).all();
+    const view = url.searchParams.get("view") || "placed";
+    if (view !== "placed" && view !== "shift") return json({ error: "Invalid order view." }, 400);
+    let results;
+    if (view === "shift") {
+      // Checkout stores one of two explicit IST date formats. ASAP and legacy
+      // unscheduled orders use their creation day; never interpret relative words.
+      ({ results } = await env.DB.prepare(`
+        WITH order_slots AS (
+          SELECT ${dispatchColumns},
+            CASE
+              WHEN o.delivery_window LIKE '____-__-__ - % (IST)' THEN substr(o.delivery_window, 1, 10)
+              WHEN o.delivery_window LIKE '% - ____-__-__ (IST)' THEN substr(o.delivery_window, -16, 10)
+            END AS slot_day
+          ${dispatchJoin}
+        ), shift_orders AS (
+          SELECT *, CASE WHEN date(slot_day, '+0 days') = slot_day THEN slot_day
+            ELSE date(created_at, 'unixepoch', '+330 minutes') END AS delivery_day
+          FROM order_slots
+        )
+        SELECT * FROM shift_orders
+        WHERE delivery_day = ?1 OR (delivery_day < ?1 AND
+          (decision IS NULL OR (decision = 'accepted' AND COALESCE(fulfillment_stage, 'packing') <> 'done')))
+        ORDER BY delivery_day,
+          CASE WHEN date(slot_day, '+0 days') <> slot_day OR slot_day IS NULL THEN 0
+               WHEN delivery_window LIKE '%Morning (%' THEN 1
+               WHEN delivery_window LIKE '%Midday (%' THEN 2
+               WHEN delivery_window LIKE '%Afternoon (%' THEN 3
+               WHEN delivery_window LIKE '%Evening (%' THEN 4 ELSE 0 END,
+          created_at, order_id
+        LIMIT 101 OFFSET ?2`).bind(day, offset).all());
+    } else {
+      ({ results } = await env.DB.prepare(`
+        SELECT ${dispatchColumns} ${dispatchJoin}
+        WHERE o.created_at >= ? AND o.created_at < ?
+        ORDER BY o.created_at DESC, o.order_id DESC LIMIT 101 OFFSET ?`)
+        .bind(start, start + 86400, offset).all());
+    }
     return json({
       nextOffset: results.length > 100 ? offset + 100 : null,
-      orders: results.slice(0, 100).map(row => {
-        const items = JSON.parse(row.items_json || "[]");
-        const details = JSON.parse(row.order_json || "{}");
-        return {
-          id: row.order_id, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
-          address: row.address, items, total: row.total_amount, window: row.delivery_window,
-          latitude: details.latitude, longitude: details.longitude, decision: row.decision, stage: row.fulfillment_stage
-        };
-      })
+      orders: results.slice(0, 100).map(row => dispatchOrder(row, view === "shift" ? day : ""))
     });
   }
 
