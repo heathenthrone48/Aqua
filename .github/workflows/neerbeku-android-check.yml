@@ -1,0 +1,25 @@
+name: NeerBeku native Android check
+on:
+  push:
+    branches:
+      - feature/dispatch-native-android-push
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile the Android app without production credentials
+        working-directory: android-dispatch
+        run: gradle --no-daemon :app:assembleDebug
