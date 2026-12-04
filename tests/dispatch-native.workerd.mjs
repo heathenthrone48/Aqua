@@ -22,7 +22,7 @@ const app = new Miniflare(convertV4MiniflareOptions({
     }
     assert.equal(request.url,'https://fcm.googleapis.com/v1/projects/test-project/messages:send');
     assert.equal(request.headers.get('authorization'),'Bearer fixture-token');
-    assert.deepEqual((await request.json()).message.data,{kind:'dispatch_test'});
+    assert.deepEqual((await request.json()).message.data,{kind:'dispatch_test', order_ref:'NB-TEST-PREVIEW', order_items:'2 × Bisleri 20L Can', order_total:'₹232.00', delivery_window:'10 AM–12 PM IST (sample)'});
     return Response.json({name:'fixture-message'});
   }
 }));

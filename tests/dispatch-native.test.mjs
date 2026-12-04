@@ -57,7 +57,7 @@ async function run({ oauth, send, path = 'native-test', user = 'staff@gmail.com'
     assert.equal(options.redirect, 'manual');
     assert.equal(options.headers.Authorization, 'Bearer test_access_token');
     assert.deepEqual(JSON.parse(options.body), {
-      message: { token, data: { kind: 'dispatch_test' }, android: { priority: 'HIGH', ttl: '60s' } }
+      message: { token, data: { kind: 'dispatch_test', order_ref: 'NB-TEST-PREVIEW', order_items: '2 × Bisleri 20L Can', order_total: '₹232.00', delivery_window: '10 AM–12 PM IST (sample)' }, android: { priority: 'HIGH', ttl: '60s' } }
     });
     return send ? send() : Response.json({ name: 'projects/test-project/messages/test' });
   };
@@ -149,7 +149,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     assert.equal(url, fcm);
     assert.equal(options.redirect, 'manual');
     assert.deepEqual(JSON.parse(options.body), {
-      message: { token, data: { kind: 'dispatch_order' }, android: { priority: 'HIGH', ttl: '300s' } }
+      message: { token, data: { kind: 'dispatch_order', order_ref: 'mock-order-1', order_items: '1 × Bisleri 10L Can', order_total: '₹150.00', delivery_window: 'Morning (8 AM–11 AM) - 2026-12-05 (IST)' }, android: { priority: 'HIGH', ttl: '300s' } }
     });
     send++;
     return Response.json({ name: 'projects/test-project/messages/mock' });
@@ -159,7 +159,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
       method: 'POST', headers: { Origin: 'https://neerbeku.test' },
       body: JSON.stringify({
         orderId: 'mock-order-1', name: 'Local test only', phone: '00000000', address: 'Test fixture',
-        deliveryWindow: 'Today', latitude: 12.8, longitude: 77.7, bill: '₹150',
+        deliveryWindow: 'Today - Morning (8 AM–11 AM) - 2026-12-05 (IST)', latitude: 12.8, longitude: 77.7, bill: '₹150',
         items: [{ productId: 'Bisleri 10L Can', name: 'Bisleri 10L Can', quantity: 1, unitPrice: 130, lineTotal: 130 }]
       })
     });
@@ -173,4 +173,19 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     assert.equal(send, 1);
     assert.equal(telegram, 1);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+
+test('native order summary never copies private fields or unrecognized free text', async () => {
+  const { nativeOrderSummary } = await import('data:text/javascript,' +
+    encodeURIComponent(workerCode + '\nexport { nativeOrderSummary };'));
+  const summary = nativeOrderSummary({
+    orderId: 'ref', name: 'Private name', phone: '1111111111', address: 'Private address', notes: 'Private notes',
+    bill: '?345.00', deliveryWindow: 'Ring 1111111111 at Private address',
+    items: [{ productId: 'custom-item', name: 'Private free text', quantity: 1 },
+      { productId: 'Bisleri 20L Can', quantity: 2 },
+      { productId: 'Bisleri 10L Can', quantity: 1 },
+      { productId: 'Bisleri 5L Bottle', quantity: 1 }]
+  });
+  assert.deepEqual(summary, { order_ref: 'ref', order_items: '1 × Store item · 2 × Bisleri 20L Can · 1 × Bisleri 10L Can · +1 more', order_total: '₹345.00', delivery_window: '' });
 });

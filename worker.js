@@ -245,7 +245,34 @@ async function nativeOAuthToken(service) {
   throw nativePushError(lastFailure);
 }
 
-async function nativePushForDevices(env, service, kind, target = null) {
+// Keep the push payload separate from checkout and Telegram data. In particular,
+// do not copy any customer, contact, address, location or free-text notes.
+const nativeTestSummary = {
+  order_ref: "NB-TEST-PREVIEW",
+  order_items: "2 × Bisleri 20L Can",
+  order_total: "₹232.00",
+  delivery_window: "10 AM–12 PM IST (sample)"
+};
+
+function nativeOrderSummary(order) {
+  const productLines = order.items.slice(0, 3).map(item =>
+    item.quantity + " × " + (Object.hasOwn(DEFAULT_PRODUCT_PRICES, item.productId) ? item.productId : "Store item")
+  );
+  if (order.items.length > 3) productLines.push("+" + (order.items.length - 3) + " more");
+  const window = /^(?:Today - |Tomorrow - )?(?:Morning \(8 AM–11 AM\)|Midday \(11 AM–2 PM\)|Afternoon \(2 PM–5 PM\)|Evening \(5 PM–8 PM\)) - (\d{4}-\d{2}-\d{2}) \(IST\)$/.exec(order.deliveryWindow);
+  const scheduled = /^(\d{4}-\d{2}-\d{2}) - (?:Morning \(8 AM–11 AM\)|Midday \(11 AM–2 PM\)|Afternoon \(2 PM–5 PM\)|Evening \(5 PM–8 PM\)) \(IST\)$/.test(order.deliveryWindow);
+  const delivery = window || scheduled
+    ? order.deliveryWindow.replace(/^(Today|Tomorrow) - /, "")
+    : order.deliveryWindow === "ASAP - Within 1-2 Hours" ? "ASAP · within 1–2 hours" : "";
+  return {
+    order_ref: order.orderId,
+    order_items: productLines.join(" · "),
+    order_total: "₹" + order.bill.slice(1),
+    delivery_window: delivery
+  };
+}
+
+async function nativePushForDevices(env, service, kind, target = null, summary = {}) {
   const now = Math.floor(Date.now() / 1000);
   const { results = [] } = await env.DB.prepare(
     "SELECT p.device_token, p.token_hash, u.email FROM dispatch_native_devices p " +
@@ -264,7 +291,7 @@ async function nativePushForDevices(env, service, kind, target = null) {
         const response = await fetch("https://fcm.googleapis.com/v1/projects/" + service.project_id + "/messages:send", {
           method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
           headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
-          body: JSON.stringify({ message: { token: row.device_token, data: { kind },
+          body: JSON.stringify({ message: { token: row.device_token, data: { kind, ...summary },
             android: { priority: "HIGH", ttl: kind === "dispatch_test" ? "60s" : "300s" } } })
         });
         if (response.ok) {
@@ -333,7 +360,7 @@ async function dispatchApi(request, env, url, ctx) {
       .bind(now, deviceToken, tokenHash, now - 20).run();
     if (!attempt.meta?.changes) return json({ error: "Reopen the APK or wait 20 seconds before testing again." }, 409);
     try {
-      const accepted = await nativePushForDevices(env, config, "dispatch_test", { deviceToken, tokenHash });
+      const accepted = await nativePushForDevices(env, config, "dispatch_test", { deviceToken, tokenHash }, nativeTestSummary);
       return accepted ? json({ accepted: true }) : json({ error: "Google did not accept the Android test alert." }, 502);
     } catch (error) {
       const code = error?.nativePushCode;
@@ -941,7 +968,7 @@ export default {
 
         const nativeConfig = nativeMessagingConfig(env);
         if (nativeConfig) {
-          ctx.waitUntil(nativePushForDevices(env, nativeConfig, "dispatch_order")
+          ctx.waitUntil(nativePushForDevices(env, nativeConfig, "dispatch_order", null, nativeOrderSummary(order))
             .catch(() => console.warn("Native Android order push failed")));
         }
         const telegramSent = await sendSavedOrderNotification(order, url.origin, env);
