@@ -1,5 +1,6 @@
 'use strict';
 (() => {
+  if (document.documentElement.dataset.dispatchNative === 'true') return;
   const board = document.getElementById('dispatch');
   const button = document.getElementById('dispatch-alerts');
   const feedback = document.getElementById('dispatch-alerts-status');

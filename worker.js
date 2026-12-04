@@ -201,6 +201,90 @@ async function getDispatchUser(request, env) {
   return dispatchStaffAllowed(user?.email, env) ? user : null;
 }
 
+const nativeTokenPattern = /^[A-Za-z0-9_.:-]{30,4096}$/;
+const googleMessagingOAuth = "https://oauth2.googleapis.com/token";
+let nativeAccessToken = null;
+
+function nativeMessagingConfig(env) {
+  try {
+    const value = JSON.parse(env.DISPATCH_FIREBASE_SERVICE_ACCOUNT || "null");
+    if (value?.type !== "service_account" || !/^[a-z][a-z0-9-]{4,29}$/.test(value.project_id || "") ||
+        !/^[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com$/.test(value.client_email || "") ||
+        typeof value.private_key !== "string" || !value.private_key.startsWith("-----BEGIN PRIVATE KEY-----")) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+async function nativeOAuthToken(service) {
+  const identity = service.project_id + ":" + service.client_email + ":" + (service.private_key_id || "");
+  const now = Math.floor(Date.now() / 1000);
+  if (nativeAccessToken?.identity === identity && nativeAccessToken.until > now + 60) return nativeAccessToken.token;
+  const pem = service.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const pkcs8 = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
+  const encode = value => toPushBase64(pushEncoder.encode(JSON.stringify(value)));
+  const claims = encode({ alg: "RS256", typ: "JWT" }) + "." + encode({
+    iss: service.client_email, aud: googleMessagingOAuth,
+    scope: "https://www.googleapis.com/auth/firebase.messaging", iat: now, exp: now + 3600
+  });
+  const sign = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, pushEncoder.encode(claims)));
+  const assertion = claims + "." + toPushBase64(sign);
+  const response = await fetch(googleMessagingOAuth, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
+  });
+  if (!response.ok) throw new Error("Google rejected the messaging credential");
+  const result = await response.json();
+  if (!result.access_token) throw new Error("Google returned no access token");
+  nativeAccessToken = { identity, token: result.access_token, until: now + (Number(result.expires_in) || 300) };
+  return nativeAccessToken.token;
+}
+
+async function nativePushForDevices(env, service, kind, target = null) {
+  const now = Math.floor(Date.now() / 1000);
+  const { results = [] } = await env.DB.prepare(
+    "SELECT p.device_token, p.token_hash, u.email FROM dispatch_native_devices p " +
+    "JOIN auth_sessions s ON s.token_hash = p.token_hash " +
+    "JOIN auth_users u ON u.google_sub = s.google_sub WHERE s.expires_at > ?" +
+    (target ? " AND p.device_token = ? AND p.token_hash = ?" : "")
+  ).bind(...(target ? [now, target.deviceToken, target.tokenHash] : [now])).all();
+  const devices = results.filter(row => dispatchStaffAllowed(row.email, env) && nativeTokenPattern.test(row.device_token));
+  if (!devices.length) return 0;
+  const accessToken = await nativeOAuthToken(service);
+  let accepted = 0;
+  for (let offset = 0; offset < devices.length; offset += 10) {
+    await Promise.all(devices.slice(offset, offset + 10).map(async row => {
+      try {
+        const response = await fetch("https://fcm.googleapis.com/v1/projects/" + service.project_id + "/messages:send", {
+          method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+          headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+          body: JSON.stringify({ message: { token: row.device_token, data: { kind },
+            android: { priority: "HIGH", ttl: kind === "dispatch_test" ? "60s" : "300s" } } })
+        });
+        if (response.ok) {
+          accepted++;
+          return;
+        }
+        const body = await response.json().catch(() => null);
+        const unregistered = body?.error?.details?.some(item => item.errorCode === "UNREGISTERED");
+        if (unregistered) {
+          await env.DB.prepare("DELETE FROM dispatch_native_devices WHERE device_token = ? AND token_hash = ?")
+            .bind(row.device_token, row.token_hash).run();
+        } else {
+          if (response.status === 401) nativeAccessToken = null;
+          console.warn("Android order alert rejected", response.status);
+        }
+      } catch {
+        console.warn("Android order alert was unavailable");
+      }
+    }));
+  }
+  return accepted;
+}
+
 async function dispatchApi(request, env, url, ctx) {
   const user = await getDispatchUser(request, env);
   if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
@@ -249,6 +333,38 @@ async function dispatchApi(request, env, url, ctx) {
       await sendDispatchPush(env, url.origin, keys, { endpoint, tokenHash });
     })().catch(() => console.warn("Dispatch test push failed")));
     return json({ queued: true, delaySeconds: 8 }, 202);
+  }
+
+  if (["/api/dispatch/native-device", "/api/dispatch/native-test"].includes(url.pathname) && request.method === "POST") {
+    const config = nativeMessagingConfig(env);
+    if (!config) return json({ error: "Native Android alerts are not configured yet." }, 503);
+    let data;
+    try { data = await request.json(); } catch { return json({ error: "Invalid device request." }, 400); }
+    const deviceToken = data?.deviceToken;
+    if (typeof deviceToken !== "string" || !nativeTokenPattern.test(deviceToken)) {
+      return json({ error: "Open the NeerBeku APK and allow notifications first." }, 400);
+    }
+    const tokenHash = await sha256Hex(readSessionToken(request));
+    if (url.pathname.endsWith("/native-device")) {
+      // Only remove the old Chrome push for this same signed-in browser session.
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO dispatch_native_devices (device_token, token_hash) VALUES (?, ?) " +
+          "ON CONFLICT(device_token) DO UPDATE SET token_hash = excluded.token_hash").bind(deviceToken, tokenHash),
+        env.DB.prepare("DELETE FROM dispatch_push_subscriptions WHERE token_hash = ?").bind(tokenHash)
+      ]);
+      return json({ registered: true });
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const attempt = await env.DB.prepare("UPDATE dispatch_native_devices SET last_test_at = ? " +
+      "WHERE device_token = ? AND token_hash = ? AND last_test_at <= ?")
+      .bind(now, deviceToken, tokenHash, now - 20).run();
+    if (!attempt.meta?.changes) return json({ error: "Reopen the APK or wait 20 seconds before testing again." }, 409);
+    try {
+      const accepted = await nativePushForDevices(env, config, "dispatch_test", { deviceToken, tokenHash });
+      return accepted ? json({ accepted: true }) : json({ error: "Google did not accept the Android test alert." }, 502);
+    } catch {
+      return json({ error: "Could not connect to Google for the Android test alert." }, 502);
+    }
   }
 
   if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
@@ -844,6 +960,11 @@ export default {
           return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
         }
 
+        const nativeConfig = nativeMessagingConfig(env);
+        if (nativeConfig) {
+          ctx.waitUntil(nativePushForDevices(env, nativeConfig, "dispatch_order")
+            .catch(() => console.warn("Native Android order push failed")));
+        }
         const pushKeys = dispatchPushKey(env);
         if (pushKeys) {
           ctx.waitUntil(sendDispatchPush(env, url.origin, pushKeys).catch(() => console.warn("Dispatch push failed")));
