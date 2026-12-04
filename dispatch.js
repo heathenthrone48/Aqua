@@ -73,6 +73,7 @@ for (const [key, label] of stages) {
 let requestVersion = 0;
 let sessionVersion = 0;
 let googleReady;
+let googleClientId;
 let installPrompt;
 let signingIn = false;
 
@@ -117,6 +118,7 @@ function showLogin(message) {
 
 async function connect() {
   const session = await api('/api/dispatch/session');
+  googleClientId = session.clientId;
   if (session.signedIn) {
     get('login').hidden = true;
     get('switch-account').hidden = true;
@@ -127,7 +129,11 @@ async function connect() {
     return;
   }
   showLogin();
-  if (!session.clientId) throw new Error('Google sign-in is unavailable.');
+  await mountGoogleLogin();
+}
+
+async function mountGoogleLogin() {
+  if (!googleClientId) throw new Error('Google sign-in is unavailable.');
   googleReady ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
@@ -138,7 +144,7 @@ async function connect() {
   await googleReady;
   const button = get('google-login');
   if (button.childElementCount) return;
-  google.accounts.id.initialize({ client_id: session.clientId, callback: signIn });
+  google.accounts.id.initialize({ client_id: googleClientId, callback: signIn });
   google.accounts.id.renderButton(button, { type: 'standard', size: 'large', text: 'continue_with' });
 }
 
@@ -293,6 +299,7 @@ function handleError(error) {
   if (error.status === 401) {
     showLogin('Your staff session ended. Sign in again.');
     get('switch-account').hidden = false;
+    void mountGoogleLogin().catch(loginError => { status.textContent = loginError.message; });
   } else {
     status.textContent = error.message;
   }
