@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/dispatch-native-android-push
+      - feature/dispatch-order-alert-details
 permissions:
   contents: read
 jobs:
