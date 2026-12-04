@@ -160,28 +160,63 @@ function nativeMessagingConfig(env) {
   }
 }
 
+const nativePushErrorText = {
+  signing: "Cloudflare could not read the Firebase sender key. Check that the entire private JSON was copied.",
+  oauth_network: "Cloudflare could not reach Google to authorize the Android alert.",
+  oauth_invalid_grant: "Google rejected the Firebase sender key (invalid_grant). Check that its key is still active.",
+  oauth_unauthorized: "Google did not authorize the Firebase sender. Check the service account and its messaging role.",
+  oauth_rejected: "Google rejected the Firebase sender’s token request.",
+  messaging_403: "Google accepted the key but denied sending. Check that the sender has Firebase Cloud Messaging API Admin and the FCM API is enabled."
+};
+
+function nativePushError(code) {
+  const err = new Error(nativePushErrorText[code]);
+  err.nativePushCode = code;
+  return err;
+}
+
 async function nativeOAuthToken(service) {
   const identity = service.project_id + ":" + service.client_email + ":" + (service.private_key_id || "");
   const now = Math.floor(Date.now() / 1000);
   if (nativeAccessToken?.identity === identity && nativeAccessToken.until > now + 60) return nativeAccessToken.token;
-  const pem = service.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
-  const pkcs8 = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
-  const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
-  const key = await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
-  const encode = value => toPushBase64(pushEncoder.encode(JSON.stringify(value)));
-  const claims = encode({ alg: "RS256", typ: "JWT" }) + "." + encode({
-    iss: service.client_email, aud: googleMessagingOAuth,
-    scope: "https://www.googleapis.com/auth/firebase.messaging", iat: now, exp: now + 3600
-  });
-  const sign = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, pushEncoder.encode(claims)));
-  const assertion = claims + "." + toPushBase64(sign);
-  const response = await fetch(googleMessagingOAuth, {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
-  });
-  if (!response.ok) throw new Error("Google rejected the messaging credential");
-  const result = await response.json();
-  if (!result.access_token) throw new Error("Google returned no access token");
+  let assertion;
+  try {
+    const pem = service.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\n|\s/g, "");
+    const pkcs8 = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+    const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+    const key = await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
+    const encode = value => toPushBase64(pushEncoder.encode(JSON.stringify(value)));
+    const header = { alg: "RS256", typ: "JWT" };
+    if (typeof service.private_key_id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(service.private_key_id)) {
+      header.kid = service.private_key_id;
+    }
+    const claims = encode(header) + "." + encode({
+      iss: service.client_email, aud: googleMessagingOAuth,
+      scope: "https://www.googleapis.com/auth/firebase.messaging", iat: now - 30, exp: now + 3300
+    });
+    const sign = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, pushEncoder.encode(claims)));
+    assertion = claims + "." + toPushBase64(sign);
+  } catch {
+    throw nativePushError("signing");
+  }
+  let response;
+  try {
+    response = await fetch(googleMessagingOAuth, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString()
+    });
+  } catch {
+    throw nativePushError("oauth_network");
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.access_token) {
+    if (result?.error === "invalid_grant") throw nativePushError("oauth_invalid_grant");
+    if (["unauthorized_client", "invalid_client"].includes(result?.error) || response.status === 403) {
+      throw nativePushError("oauth_unauthorized");
+    }
+    throw nativePushError("oauth_rejected");
+  }
   nativeAccessToken = { identity, token: result.access_token, until: now + (Number(result.expires_in) || 300) };
   return nativeAccessToken.token;
 }
@@ -198,6 +233,7 @@ async function nativePushForDevices(env, service, kind, target = null) {
   if (!devices.length) return 0;
   const accessToken = await nativeOAuthToken(service);
   let accepted = 0;
+  let denied = false;
   for (let offset = 0; offset < devices.length; offset += 10) {
     await Promise.all(devices.slice(offset, offset + 10).map(async row => {
       try {
@@ -218,6 +254,7 @@ async function nativePushForDevices(env, service, kind, target = null) {
             .bind(row.device_token, row.token_hash).run();
         } else {
           if (response.status === 401) nativeAccessToken = null;
+          if (response.status === 403) denied = true;
           console.warn("Android order alert rejected", response.status);
         }
       } catch {
@@ -225,6 +262,7 @@ async function nativePushForDevices(env, service, kind, target = null) {
       }
     }));
   }
+  if (!accepted && denied && target) throw nativePushError("messaging_403");
   return accepted;
 }
 
@@ -263,8 +301,14 @@ async function dispatchApi(request, env, url, ctx) {
     try {
       const accepted = await nativePushForDevices(env, config, "dispatch_test", { deviceToken, tokenHash });
       return accepted ? json({ accepted: true }) : json({ error: "Google did not accept the Android test alert." }, 502);
-    } catch {
-      return json({ error: "Could not connect to Google for the Android test alert." }, 502);
+    } catch (error) {
+      const code = error?.nativePushCode;
+      if (typeof code === "string" && Object.hasOwn(nativePushErrorText, code)) {
+        console.warn("Android test alert failed", code);
+        return json({ error: nativePushErrorText[code] }, 502);
+      }
+      console.warn("Android test alert failed", "dispatch_backend");
+      return json({ error: "Dispatch could not prepare the Android test. Try again." }, 502);
     }
   }
 
