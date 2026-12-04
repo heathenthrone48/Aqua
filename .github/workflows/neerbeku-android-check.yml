@@ -22,4 +22,11 @@ jobs:
           gradle-version: '8.9'
       - name: Compile the Android app without production credentials
         working-directory: android-dispatch
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Save unsigned Android package for private configuration and signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: neerbeku-team-unsigned
+          path: android-dispatch/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
