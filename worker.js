@@ -146,10 +146,6 @@ function dispatchStaffAllowed(email, env) {
 }
 const nativeTokenPattern = /^[A-Za-z0-9_.:-]{30,4096}$/;
 const googleMessagingOAuth = "https://oauth2.googleapis.com/token";
-const googleMessagingOAuthRoutes = [
-  { url: googleMessagingOAuth, name: "primary", timeout: 5000 },
-  { url: "https://www.googleapis.com/oauth2/v4/token", name: "alternate", timeout: 7000 }
-];
 let nativeAccessToken = null;
 
 function nativeMessagingConfig(env) {
@@ -166,12 +162,14 @@ function nativeMessagingConfig(env) {
 
 const nativePushErrorText = {
   signing: "Cloudflare could not read the Firebase sender key. Check that the entire private JSON was copied.",
-  oauth_network: "Cloudflare could not complete Android alert authorization through either Google endpoint.",
+  oauth_network: "Cloudflare could not reach Google to authorize the Android alert after retrying.",
   oauth_timeout: "Google did not respond in time to authorize the Android alert. Try again.",
   oauth_invalid_grant: "Google rejected the Firebase sender key (invalid_grant). Check that its key is still active.",
   oauth_unauthorized: "Google did not authorize the Firebase sender. Check the service account and its messaging role.",
+  oauth_redirect: "Google returned an unexpected redirect while authorizing the Android alert.",
   oauth_rejected: "Google rejected the Firebase sender’s token request.",
   messaging_sender_mismatch: "The Android app and Google sender belong to different Firebase projects.",
+  messaging_redirect: "Firebase returned an unexpected redirect while sending the Android test.",
   messaging_network: "Google authorized the sender, but Cloudflare could not reach Firebase to send the test alert.",
   messaging_403: "Google accepted the key but denied sending. Check that the sender has Firebase Cloud Messaging API Admin and the FCM API is enabled."
 };
@@ -208,17 +206,19 @@ async function nativeOAuthToken(service) {
   }
   let lastFailure = "oauth_network";
   const body = new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString();
-  for (const { url, name, timeout } of googleMessagingOAuthRoutes) {
+  for (const timeout of [5000, 10000]) {
     const signal = AbortSignal.timeout(timeout);
     let response, raw;
     try {
-      response = await fetch(url, {
+      // This Worker compatibility date does not support redirect: "error".
+      // Handle redirect statuses without forwarding signing credentials.
+      response = await fetch(googleMessagingOAuth, {
         method: "POST", redirect: "manual", signal,
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body
       });
-      if ((response.status >= 300 && response.status < 400) || response.status === 429 || response.status >= 500) {
-        console.warn("Android alert OAuth HTTP failure", name, response.status);
+      if (response.status === 429 || response.status >= 500) {
+        console.warn("Android alert OAuth HTTP failure", response.status);
         lastFailure = "oauth_network";
         if (response.body) await response.body.cancel().catch(() => {});
         continue;
@@ -226,9 +226,10 @@ async function nativeOAuthToken(service) {
       raw = await response.text();
     } catch {
       lastFailure = signal.aborted ? "oauth_timeout" : "oauth_network";
-      console.warn("Android alert OAuth transport failure", name, lastFailure);
+      console.warn("Android alert OAuth transport failure", lastFailure);
       continue;
     }
+    if (response.status >= 300 && response.status < 400) throw nativePushError("oauth_redirect");
     let result;
     try { result = JSON.parse(raw); } catch { result = null; }
     if (!response.ok || typeof result?.access_token !== "string" || !result.access_token) {
@@ -261,13 +262,19 @@ async function nativePushForDevices(env, service, kind, target = null) {
     await Promise.all(devices.slice(offset, offset + 10).map(async row => {
       try {
         const response = await fetch("https://fcm.googleapis.com/v1/projects/" + service.project_id + "/messages:send", {
-          method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+          method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
           headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
           body: JSON.stringify({ message: { token: row.device_token, data: { kind },
             android: { priority: "HIGH", ttl: kind === "dispatch_test" ? "60s" : "300s" } } })
         });
         if (response.ok) {
           accepted++;
+          return;
+        }
+        if (response.status >= 300 && response.status < 400) {
+          sendFailure = "messaging_redirect";
+          console.warn("Android order alert redirected", response.status);
+          if (response.body) await response.body.cancel().catch(() => {});
           return;
         }
         const body = await response.json().catch(() => null);
