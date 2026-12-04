@@ -4,6 +4,11 @@
   const button = document.getElementById('dispatch-alerts');
   const feedback = document.getElementById('dispatch-alerts-status');
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  const test = document.createElement('button');
+  test.type = 'button';
+  test.hidden = true;
+  test.textContent = 'Send test alert';
+  button.after(test);
   let registration, publicKey, enabled = false, revision = 0;
   async function request(path, data) {
     const options = { cache: 'no-store' };
@@ -11,11 +16,13 @@
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
     });
     const response = await fetch('/api/dispatch/' + path, options);
-    if (!response.ok) throw new Error('Notifications could not be updated. Try again.');
-    return response.json();
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Notifications could not be updated. Try again.');
+    return result;
   }
   function showState() {
     button.textContent = enabled ? 'Turn off order alerts' : 'Enable order alerts';
+    test.hidden = !enabled;
   }
   async function registerWorker() {
     await navigator.serviceWorker.register('/dispatch-alerts-sw.js', { scope: '/dispatch' });
@@ -24,6 +31,7 @@
   async function sync() {
     const version = ++revision;
     button.hidden = true;
+    test.hidden = true;
     feedback.textContent = '';
     enabled = false;
     publicKey = null;
@@ -80,6 +88,22 @@
       if (version === revision) feedback.textContent = 'Could not update order alerts. Try again.';
     } finally {
       button.disabled = false;
+    }
+  });
+  test.addEventListener('click', async () => {
+    if (!enabled || board.hidden) return;
+    test.disabled = true;
+    feedback.textContent = 'Preparing a test alert…';
+    try {
+      const current = await registration?.pushManager.getSubscription();
+      if (!current) throw new Error('Enable order alerts on this device first.');
+      const result = await request('push-test', { endpoint: current.endpoint });
+      feedback.textContent = 'Test queued. Go to your Home screen now and check notifications in about ' +
+        result.delaySeconds + ' seconds. No order was placed.';
+    } catch (error) {
+      feedback.textContent = error.message || 'Could not queue the test alert. Try again.';
+    } finally {
+      setTimeout(() => { test.disabled = false; }, 10_000);
     }
   });
   new MutationObserver(sync).observe(board, { attributes: true, attributeFilter: ['hidden'] });
