@@ -44,9 +44,13 @@
         <button id="today">Today</button>
         <button id="refresh">Refresh</button>
       </div>
-      <p id="dispatch-alerts-status" class="muted" role="status"></p>
       <div id="stages" class="stages" role="group" aria-label="Filter by order stage"></div>
       <div id="orders"></div>
+      <details id="dispatch-alerts-settings" hidden>
+        <summary>Notification settings</summary>
+        <button id="dispatch-alerts-test" type="button" hidden>Send Android test alert</button>
+        <p id="dispatch-alerts-status" class="muted" role="status"></p>
+      </details>
     </section>
   </main>
 </body>

@@ -14,12 +14,10 @@
   // Only the native launcher supplies a device token. Ordinary browsers get no test control.
 
   const board = document.getElementById('dispatch');
+  const settings = document.getElementById('dispatch-alerts-settings');
   const feedback = document.getElementById('dispatch-alerts-status');
-  const test = document.createElement('button');
-  test.type = 'button';
-  test.hidden = true;
-  test.textContent = 'Send Android test alert';
-  document.getElementById('today').before(test);
+  const test = document.getElementById('dispatch-alerts-test');
+  settings.hidden = false;
   let revision = 0;
   async function send(path) {
     const response = await fetch('/api/dispatch/' + path, {
@@ -35,7 +33,10 @@
     const current = ++revision;
     test.hidden = true;
     feedback.textContent = '';
-    if (board.hidden) return;
+    if (board.hidden) {
+      settings.open = false;
+      return;
+    }
     if (deviceToken === 'off') {
       feedback.textContent = 'Open Android Settings for NeerBeku Dispatch if notifications are off, then reopen the app.';
       return;
