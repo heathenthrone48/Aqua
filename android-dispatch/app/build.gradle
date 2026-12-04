@@ -9,7 +9,7 @@ android {
     namespace 'com.neerbeku.team'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.neerbeku.team.dispatch.googlebeta'
+        applicationId 'com.neerbeku.team.dispatch.nativepush'
         minSdk 23
         targetSdk 35
         versionCode 19
