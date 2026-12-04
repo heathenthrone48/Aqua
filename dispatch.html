@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/dispatch.css">
-  <script src="/dispatch.js" defer></script>
+  <link rel="stylesheet" href="/dispatch.css?v=date-row">
+  <script src="/dispatch.js?v=date-row" defer></script>
   <script src="/dispatch-native.js" defer></script>
 </head>
 <body>
@@ -31,7 +31,7 @@
       <button id="switch-account" hidden>Switch account</button>
     </section>
     <section id="dispatch" hidden aria-labelledby="queue-title">
-      <div class="toolbar board-header">
+      <div class="board-header">
         <div><h2 id="queue-title">Today’s orders</h2><span class="muted">India time</span></div>
         <input id="day" type="date" aria-label="Order date">
       </div>
@@ -39,10 +39,6 @@
         <div><strong id="count-new">0</strong><span>Need action</span></div>
         <div><strong id="count-out">0</strong><span>On the way</span></div>
         <div><strong id="count-done">0</strong><span>Delivered</span></div>
-      </div>
-      <div class="toolbar board-actions">
-        <button id="today">Today</button>
-        <button id="refresh">Refresh</button>
       </div>
       <div id="stages" class="stages" role="group" aria-label="Filter by order stage"></div>
       <div id="orders"></div>
