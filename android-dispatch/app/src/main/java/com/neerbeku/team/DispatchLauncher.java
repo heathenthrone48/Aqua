@@ -1,6 +1,11 @@
 package com.neerbeku.team;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -18,6 +23,10 @@ public final class DispatchLauncher extends Activity {
     private static final Uri DISPATCH = Uri.parse("https://neerbeku.com/dispatch");
     private static final String TABS_SERVICE = "android.support.customtabs.action.CustomTabsService";
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final int ALERT_PERMISSION = 110;
+    private Uri dispatchUri = DISPATCH;
+    private Uri entryUri = DISPATCH;
+    private boolean browserStarted;
     private boolean bound;
     private boolean launched;
     private final Runnable timeout = () -> openDispatch(null);
@@ -52,7 +61,57 @@ public final class DispatchLauncher extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        Intent browser = new Intent(Intent.ACTION_VIEW, DISPATCH);
+        if (getIntent().getBooleanExtra("androidPushTest", false)) {
+            entryUri = DISPATCH.buildUpon().appendQueryParameter("androidPushTest", "1").build();
+            dispatchUri = entryUri;
+        }
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            startBrowser();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (!getPreferences(MODE_PRIVATE).getBoolean("asked_alerts", false)) {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("asked_alerts", true).apply();
+                requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, ALERT_PERMISSION);
+                return;
+            }
+        }
+        prepareNativeDispatch();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == ALERT_PERMISSION) prepareNativeDispatch();
+    }
+
+    private void prepareNativeDispatch() {
+        dispatchUri = entryUri.buildUpon().fragment("native-alerts=off").build();
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            startBrowser();
+            return;
+        }
+        String prior = getSharedPreferences("native_alerts", MODE_PRIVATE).getString("device_token", null);
+        dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" +
+            (prior == null ? "retry" : Uri.encode(prior))).build();
+        handler.postDelayed(this::startBrowser, 3000);
+        FirebaseMessaging.getInstance().getToken().addOnCompleteListener(this, task -> {
+            if (task.isSuccessful() && task.getResult() != null) {
+                String token = task.getResult();
+                getSharedPreferences("native_alerts", MODE_PRIVATE).edit().putString("device_token", token).apply();
+                if (!browserStarted && !isDestroyed() && !isFinishing()) {
+                    dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" + Uri.encode(token)).build();
+                }
+            }
+            startBrowser();
+        });
+    }
+
+    private void startBrowser() {
+        if (browserStarted || isDestroyed() || isFinishing()) return;
+        browserStarted = true;
+        Intent browser = new Intent(Intent.ACTION_VIEW, dispatchUri);
         android.content.pm.ResolveInfo preferred = getPackageManager().resolveActivity(browser,
             android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
         Intent service = new Intent(TABS_SERVICE);
@@ -68,7 +127,7 @@ public final class DispatchLauncher extends Activity {
         if (launched || isFinishing() || isDestroyed()) return;
         launched = true;
         handler.removeCallbacks(timeout);
-        Intent browser = new Intent(Intent.ACTION_VIEW, DISPATCH);
+        Intent browser = new Intent(Intent.ACTION_VIEW, dispatchUri);
         try {
             if (browserPackage != null) {
                 Bundle session = new Bundle();
@@ -79,7 +138,7 @@ public final class DispatchLauncher extends Activity {
             startActivity(browser);
         } catch (ActivityNotFoundException unavailable) {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, DISPATCH));
+                startActivity(new Intent(Intent.ACTION_VIEW, dispatchUri));
             } catch (ActivityNotFoundException noBrowser) {
                 startActivity(new Intent(this, OrdersActivity.class));
             }
@@ -88,7 +147,7 @@ public final class DispatchLauncher extends Activity {
     }
 
     @Override protected void onDestroy() {
-        handler.removeCallbacks(timeout);
+        handler.removeCallbacksAndMessages(null);
         if (bound) unbindService(tabs);
         super.onDestroy();
     }

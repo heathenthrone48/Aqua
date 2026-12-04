@@ -1,11 +1,25 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.neerbeku.team.dispatch.googlebeta",
       "sha256_cert_fingerprints": [
         "2F:E7:2F:78:F5:90:87:BB:E6:50:1C:6A:49:AC:34:11:E8:D7:FE:DD:BB:FC:5A:8D:0A:EB:45:FE:F4:3E:A0:D1"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.neerbeku.team.dispatch.nativepush",
+      "sha256_cert_fingerprints": [
+        "D8:B6:84:EB:39:00:14:D1:96:93:F4:93:0E:85:E2:2D:E1:4D:4A:5A:8D:3D:D9:4B:67:98:B7:1C:9A:F8:CE:D3"
       ]
     }
   }
