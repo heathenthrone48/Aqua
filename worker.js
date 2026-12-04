@@ -228,6 +228,11 @@ async function nativePushForDevices(env, service, kind, target = null) {
   return accepted;
 }
 
+async function getDispatchUser(request, env) {
+  const user = await getCurrentUser(request, env);
+  return dispatchStaffAllowed(user?.email, env) ? user : null;
+}
+
 async function dispatchApi(request, env, url, ctx) {
   const user = await getDispatchUser(request, env);
   if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
