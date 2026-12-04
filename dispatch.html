@@ -13,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/dispatch.css">
   <script src="/dispatch.js" defer></script>
+  <script src="/dispatch-alerts.js" defer></script>
 </head>
 <body>
   <header>
@@ -40,9 +41,11 @@
         <div><strong id="count-done">0</strong><span>Delivered</span></div>
       </div>
       <div class="toolbar board-actions">
+        <button id="dispatch-alerts" type="button" hidden>Enable order alerts</button>
         <button id="today">Today</button>
         <button id="refresh">Refresh</button>
       </div>
+      <p id="dispatch-alerts-status" class="muted" role="status"></p>
       <div id="stages" class="stages" role="group" aria-label="Filter by order stage"></div>
       <div id="orders"></div>
     </section>
