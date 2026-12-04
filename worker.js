@@ -135,11 +135,69 @@ async function hasAdminAccess(request, env) {
   return !!(user?.google_sub && email?.endsWith("@gmail.com") && approved.has(email));
 }
 
+const dispatchPushEndpoint = /^https:\/\/fcm\.googleapis\.com\/(?:fcm\/send|wp)\/[A-Za-z0-9_:%.-]{1,2048}$/;
+const pushEncoder = new TextEncoder();
+function toPushBase64(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function dispatchPushKey(env) {
+  try {
+    const jwk = JSON.parse(env.DISPATCH_PUSH_VAPID_JWK || "null");
+    if (jwk?.kty !== "EC" || jwk.crv !== "P-256" ||
+        ![jwk.x, jwk.y, jwk.d].every(value => /^[A-Za-z0-9_-]{43}$/.test(value || ""))) return null;
+    const decode = value => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "="), c => c.charCodeAt(0));
+    const key = new Uint8Array(65);
+    key[0] = 4;
+    key.set(decode(jwk.x), 1);
+    key.set(decode(jwk.y), 33);
+    return { jwk, publicKey: toPushBase64(key) };
+  } catch {
+    return null;
+  }
+}
+function dispatchStaffAllowed(email, env) {
+  const normalized = email?.toLowerCase();
+  const staff = (env.DISPATCH_GOOGLE_EMAILS || "").split(",").map(value => value.trim().toLowerCase());
+  return Boolean(normalized && (adminGoogleEmails(env).has(normalized) || staff.includes(normalized)));
+}
+async function sendDispatchPush(env, origin, keys) {
+  const now = Math.floor(Date.now() / 1000);
+  const { results = [] } = await env.DB.prepare(
+    "SELECT p.endpoint, u.email FROM dispatch_push_subscriptions p " +
+    "JOIN auth_sessions s ON s.token_hash = p.token_hash " +
+    "JOIN auth_users u ON u.google_sub = s.google_sub WHERE s.expires_at > ?"
+  ).bind(now).all();
+  const rows = results.filter(row => dispatchStaffAllowed(row.email, env) && dispatchPushEndpoint.test(row.endpoint));
+  if (!rows.length) return;
+  const key = await crypto.subtle.importKey("jwk", keys.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const encode = value => toPushBase64(pushEncoder.encode(JSON.stringify(value)));
+  const claims = encode({ typ: "JWT", alg: "ES256" }) + "." +
+    encode({ aud: "https://fcm.googleapis.com", exp: now + 3600, sub: origin });
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, pushEncoder.encode(claims)));
+  const authorization = "vapid t=" + claims + "." + toPushBase64(signature) + ", k=" + keys.publicKey;
+  // Empty Web Push payload: the service worker supplies generic lock-screen text.
+  for (let offset = 0; offset < rows.length; offset += 10) {
+    await Promise.all(rows.slice(offset, offset + 10).map(async row => {
+      try {
+        const response = await fetch(row.endpoint, {
+          method: "POST", redirect: "error", headers: { Authorization: authorization, TTL: "300", Urgency: "high" },
+          signal: AbortSignal.timeout(6000)
+        });
+        if (response.status === 404 || response.status === 410) {
+          await env.DB.prepare("DELETE FROM dispatch_push_subscriptions WHERE endpoint = ?").bind(row.endpoint).run();
+        } else if (!response.ok) {
+          console.warn("Dispatch push rejected", response.status);
+        }
+      } catch {
+        console.warn("Dispatch push was unavailable");
+      }
+    }));
+  }
+}
+
 async function getDispatchUser(request, env) {
   const user = await getCurrentUser(request, env);
-  const email = user?.email?.toLowerCase();
-  const staff = (env.DISPATCH_GOOGLE_EMAILS || "").split(",").map(value => value.trim().toLowerCase());
-  return email && (adminGoogleEmails(env).has(email) || staff.includes(email)) ? user : null;
+  return dispatchStaffAllowed(user?.email, env) ? user : null;
 }
 
 async function dispatchApi(request, env, url) {
@@ -148,6 +206,29 @@ async function dispatchApi(request, env, url) {
     return json({ signedIn: Boolean(user), clientId: env.GOOGLE_CLIENT_ID });
   }
   if (!user) return json({ error: "Sign in with an approved Google account." }, 401);
+
+  if (url.pathname === "/api/dispatch/push-key" && request.method === "GET") {
+    return json({ publicKey: dispatchPushKey(env)?.publicKey || null });
+  }
+  if (url.pathname === "/api/dispatch/push-subscription" && request.method === "POST") {
+    let data;
+    try { data = await request.json(); } catch { return json({ error: "Invalid subscription" }, 400); }
+    const endpoint = data?.endpoint;
+    if (typeof endpoint !== "string" || !dispatchPushEndpoint.test(endpoint)) {
+      return json({ error: "Android Chrome push is required." }, 400);
+    }
+    const tokenHash = await sha256Hex(readSessionToken(request));
+    if (data.remove === true) {
+      await env.DB.prepare("DELETE FROM dispatch_push_subscriptions WHERE endpoint = ? AND token_hash = ?")
+        .bind(endpoint, tokenHash).run();
+    } else {
+      if (!dispatchPushKey(env)) return json({ error: "Notifications are not enabled yet." }, 503);
+      await env.DB.prepare("INSERT INTO dispatch_push_subscriptions (endpoint, token_hash) VALUES (?, ?) " +
+        "ON CONFLICT(endpoint) DO UPDATE SET token_hash = excluded.token_hash")
+        .bind(endpoint, tokenHash).run();
+    }
+    return json({ success: true });
+  }
 
   if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
     const day = url.searchParams.get("day") || "";
@@ -486,7 +567,7 @@ async function sendSavedOrderNotification(order, origin, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     const isDeliveryRouteTest = url.pathname === "/api/delivery/route" && request.method === "POST";
@@ -742,6 +823,10 @@ export default {
           return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
         }
 
+        const pushKeys = dispatchPushKey(env);
+        if (pushKeys) {
+          ctx.waitUntil(sendDispatchPush(env, url.origin, pushKeys).catch(() => console.warn("Dispatch push failed")));
+        }
         const telegramSent = await sendSavedOrderNotification(order, url.origin, env);
         return json({ success: true, saved: true, telegramSent, orderId: order.orderId });
       }
