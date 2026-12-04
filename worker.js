@@ -166,7 +166,11 @@ const nativePushErrorText = {
   oauth_timeout: "Google did not respond in time to authorize the Android alert. Try again.",
   oauth_invalid_grant: "Google rejected the Firebase sender key (invalid_grant). Check that its key is still active.",
   oauth_unauthorized: "Google did not authorize the Firebase sender. Check the service account and its messaging role.",
+  oauth_redirect: "Google returned an unexpected redirect while authorizing the Android alert.",
   oauth_rejected: "Google rejected the Firebase sender’s token request.",
+  messaging_sender_mismatch: "The Android app and Google sender belong to different Firebase projects.",
+  messaging_redirect: "Firebase returned an unexpected redirect while sending the Android test.",
+  messaging_network: "Google authorized the sender, but Cloudflare could not reach Firebase to send the test alert.",
   messaging_403: "Google accepted the key but denied sending. Check that the sender has Firebase Cloud Messaging API Admin and the FCM API is enabled."
 };
 
@@ -200,36 +204,45 @@ async function nativeOAuthToken(service) {
   } catch {
     throw nativePushError("signing");
   }
-  let response;
-  let responseBody;
+  let lastFailure = "oauth_network";
   const body = new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString();
   for (const timeout of [5000, 10000]) {
     const signal = AbortSignal.timeout(timeout);
+    let response, raw;
     try {
+      // This Worker compatibility date does not support redirect: "error".
+      // Handle redirect statuses without forwarding signing credentials.
       response = await fetch(googleMessagingOAuth, {
-        method: "POST", redirect: "error", signal,
+        method: "POST", redirect: "manual", signal,
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body
       });
-      responseBody = await response.text();
-      break;
-    } catch {
-      if (timeout === 10000) {
-        throw nativePushError(signal.aborted ? "oauth_timeout" : "oauth_network");
+      if (response.status === 429 || response.status >= 500) {
+        console.warn("Android alert OAuth HTTP failure", response.status);
+        lastFailure = "oauth_network";
+        if (response.body) await response.body.cancel().catch(() => {});
+        continue;
       }
+      raw = await response.text();
+    } catch {
+      lastFailure = signal.aborted ? "oauth_timeout" : "oauth_network";
+      console.warn("Android alert OAuth transport failure", lastFailure);
+      continue;
     }
-  }
-  let result;
-  try { result = JSON.parse(responseBody); } catch { result = null; }
-  if (!response.ok || !result?.access_token) {
-    if (result?.error === "invalid_grant") throw nativePushError("oauth_invalid_grant");
-    if (["unauthorized_client", "invalid_client"].includes(result?.error) || response.status === 403) {
-      throw nativePushError("oauth_unauthorized");
+    if (response.status >= 300 && response.status < 400) throw nativePushError("oauth_redirect");
+    let result;
+    try { result = JSON.parse(raw); } catch { result = null; }
+    if (!response.ok || typeof result?.access_token !== "string" || !result.access_token) {
+      if (result?.error === "invalid_grant") throw nativePushError("oauth_invalid_grant");
+      if (["unauthorized_client", "invalid_client"].includes(result?.error) || response.status === 403) {
+        throw nativePushError("oauth_unauthorized");
+      }
+      throw nativePushError("oauth_rejected");
     }
-    throw nativePushError("oauth_rejected");
+    nativeAccessToken = { identity, token: result.access_token, until: now + (Number(result.expires_in) || 300) };
+    return nativeAccessToken.token;
   }
-  nativeAccessToken = { identity, token: result.access_token, until: now + (Number(result.expires_in) || 300) };
-  return nativeAccessToken.token;
+  throw nativePushError(lastFailure);
 }
 
 async function nativePushForDevices(env, service, kind, target = null) {
@@ -244,18 +257,24 @@ async function nativePushForDevices(env, service, kind, target = null) {
   if (!devices.length) return 0;
   const accessToken = await nativeOAuthToken(service);
   let accepted = 0;
-  let denied = false;
+  let sendFailure = null;
   for (let offset = 0; offset < devices.length; offset += 10) {
     await Promise.all(devices.slice(offset, offset + 10).map(async row => {
       try {
         const response = await fetch("https://fcm.googleapis.com/v1/projects/" + service.project_id + "/messages:send", {
-          method: "POST", redirect: "error", signal: AbortSignal.timeout(6000),
+          method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
           headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
           body: JSON.stringify({ message: { token: row.device_token, data: { kind },
             android: { priority: "HIGH", ttl: kind === "dispatch_test" ? "60s" : "300s" } } })
         });
         if (response.ok) {
           accepted++;
+          return;
+        }
+        if (response.status >= 300 && response.status < 400) {
+          sendFailure = "messaging_redirect";
+          console.warn("Android order alert redirected", response.status);
+          if (response.body) await response.body.cancel().catch(() => {});
           return;
         }
         const body = await response.json().catch(() => null);
@@ -265,15 +284,19 @@ async function nativePushForDevices(env, service, kind, target = null) {
             .bind(row.device_token, row.token_hash).run();
         } else {
           if (response.status === 401) nativeAccessToken = null;
-          if (response.status === 403) denied = true;
+          if (response.status === 403) {
+            sendFailure = body?.error?.details?.some(item => item.errorCode === "SENDER_ID_MISMATCH")
+              ? "messaging_sender_mismatch" : "messaging_403";
+          }
           console.warn("Android order alert rejected", response.status);
         }
       } catch {
+        sendFailure = "messaging_network";
         console.warn("Android order alert was unavailable");
       }
     }));
   }
-  if (!accepted && denied && target) throw nativePushError("messaging_403");
+  if (!accepted && sendFailure && target) throw nativePushError(sendFailure);
   return accepted;
 }
 
