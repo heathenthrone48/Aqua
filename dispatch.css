@@ -40,10 +40,19 @@ main { max-width: 46rem; margin: auto; padding: 1rem 1rem max(2rem, env(safe-are
   box-shadow: var(--card-shadow);
 }
 #google-login, #switch-account { margin-top: 1rem; }
-.toolbar, .order-top, .actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.toolbar, .order-top { justify-content: space-between; }
-.board-header { margin: .25rem 0 1rem; }
-.board-actions { justify-content: flex-end; margin-top: .75rem; }
+.order-top, .actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.order-top { justify-content: space-between; }
+.board-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 10.5rem);
+  gap: .75rem;
+  align-items: center;
+  margin: .25rem 0 .85rem;
+}
+.board-header input { width: 100%; min-width: 0; }
+@media (max-width: 24rem) {
+  .board-header { grid-template-columns: minmax(0, 1fr) minmax(0, 9.25rem); }
+}
 .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .metrics div {
   padding: .65rem .55rem;
@@ -114,18 +123,3 @@ summary { cursor: pointer; color: var(--blue); font-size: .85rem; padding: .65re
 details .actions { margin-top: .5rem; }
 .actions a { display: inline-flex; align-items: center; }
 .empty { color: var(--muted); }
-
-/* Keep manual refresh available on desktop and to keyboard users. */
-@media (hover: none) and (pointer: coarse) {
-  #refresh:not(:focus) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    clip-path: inset(50%);
-    overflow: hidden;
-    white-space: nowrap;
-  }
-}

@@ -301,12 +301,6 @@ function refreshVisibleQueue() {
 
 day.value = today();
 day.onchange = () => refresh({ clear: true });
-get('today').onclick = () => {
-  const previous = day.value;
-  day.value = today();
-  refresh({ clear: previous !== day.value });
-};
-get('refresh').onclick = () => refresh();
 get('logout').onclick = signOut;
 get('switch-account').onclick = signOut;
 setInterval(refreshVisibleQueue, AUTO_REFRESH_MS);
