@@ -11,7 +11,7 @@
     try { deviceToken = sessionStorage.getItem('neerbeku-native-dispatch'); } catch {}
   }
   if (deviceToken === null) return;
-  const diagnostic = new URLSearchParams(location.search).get('androidPushTest') === '1';
+  // Only the native launcher supplies a device token. Ordinary browsers get no test control.
 
   const board = document.getElementById('dispatch');
   const feedback = document.getElementById('dispatch-alerts-status');
@@ -47,10 +47,7 @@
     try {
       await send('native-device');
       if (current !== revision) return;
-      if (diagnostic) {
-        feedback.textContent = 'Android order alerts are on.';
-        test.hidden = false;
-      }
+      test.hidden = false;
     } catch (error) {
       if (current === revision) feedback.textContent = error.message || 'Could not set up Android alerts.';
     }
