@@ -11,7 +11,7 @@
     try { deviceToken = sessionStorage.getItem('neerbeku-native-dispatch'); } catch {}
   }
   if (deviceToken === null) return;
-  document.documentElement.dataset.dispatchNative = 'true';
+  const diagnostic = new URLSearchParams(location.search).get('androidPushTest') === '1';
 
   const board = document.getElementById('dispatch');
   const feedback = document.getElementById('dispatch-alerts-status');
@@ -47,8 +47,10 @@
     try {
       await send('native-device');
       if (current !== revision) return;
-      feedback.textContent = 'Android order alerts are on.';
-      test.hidden = false;
+      if (diagnostic) {
+        feedback.textContent = 'Android order alerts are on.';
+        test.hidden = false;
+      }
     } catch (error) {
       if (current === revision) feedback.textContent = error.message || 'Could not set up Android alerts.';
     }

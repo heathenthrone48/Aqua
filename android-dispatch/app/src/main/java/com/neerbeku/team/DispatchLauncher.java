@@ -25,6 +25,7 @@ public final class DispatchLauncher extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final int ALERT_PERMISSION = 110;
     private Uri dispatchUri = DISPATCH;
+    private Uri entryUri = DISPATCH;
     private boolean browserStarted;
     private boolean bound;
     private boolean launched;
@@ -60,6 +61,10 @@ public final class DispatchLauncher extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getIntent().getBooleanExtra("androidPushTest", false)) {
+            entryUri = DISPATCH.buildUpon().appendQueryParameter("androidPushTest", "1").build();
+            dispatchUri = entryUri;
+        }
         if (FirebaseApp.getApps(this).isEmpty()) {
             startBrowser();
             return;
@@ -81,14 +86,14 @@ public final class DispatchLauncher extends Activity {
     }
 
     private void prepareNativeDispatch() {
-        dispatchUri = DISPATCH.buildUpon().fragment("native-alerts=off").build();
+        dispatchUri = entryUri.buildUpon().fragment("native-alerts=off").build();
         if (Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             startBrowser();
             return;
         }
         String prior = getSharedPreferences("native_alerts", MODE_PRIVATE).getString("device_token", null);
-        dispatchUri = DISPATCH.buildUpon().encodedFragment("native-alerts=" +
+        dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" +
             (prior == null ? "retry" : Uri.encode(prior))).build();
         handler.postDelayed(this::startBrowser, 3000);
         FirebaseMessaging.getInstance().getToken().addOnCompleteListener(this, task -> {
@@ -96,7 +101,7 @@ public final class DispatchLauncher extends Activity {
                 String token = task.getResult();
                 getSharedPreferences("native_alerts", MODE_PRIVATE).edit().putString("device_token", token).apply();
                 if (!browserStarted && !isDestroyed() && !isFinishing()) {
-                    dispatchUri = DISPATCH.buildUpon().encodedFragment("native-alerts=" + Uri.encode(token)).build();
+                    dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" + Uri.encode(token)).build();
                 }
             }
             startBrowser();
