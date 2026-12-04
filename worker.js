@@ -162,7 +162,8 @@ function nativeMessagingConfig(env) {
 
 const nativePushErrorText = {
   signing: "Cloudflare could not read the Firebase sender key. Check that the entire private JSON was copied.",
-  oauth_network: "Cloudflare could not reach Google to authorize the Android alert.",
+  oauth_network: "Cloudflare could not reach Google to authorize the Android alert after retrying.",
+  oauth_timeout: "Google did not respond in time to authorize the Android alert. Try again.",
   oauth_invalid_grant: "Google rejected the Firebase sender key (invalid_grant). Check that its key is still active.",
   oauth_unauthorized: "Google did not authorize the Firebase sender. Check the service account and its messaging role.",
   oauth_rejected: "Google rejected the Firebase sender’s token request.",
@@ -200,16 +201,26 @@ async function nativeOAuthToken(service) {
     throw nativePushError("signing");
   }
   let response;
-  try {
-    response = await fetch(googleMessagingOAuth, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(10000),
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString()
-    });
-  } catch {
-    throw nativePushError("oauth_network");
+  let responseBody;
+  const body = new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString();
+  for (const timeout of [5000, 10000]) {
+    const signal = AbortSignal.timeout(timeout);
+    try {
+      response = await fetch(googleMessagingOAuth, {
+        method: "POST", redirect: "error", signal,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body
+      });
+      responseBody = await response.text();
+      break;
+    } catch {
+      if (timeout === 10000) {
+        throw nativePushError(signal.aborted ? "oauth_timeout" : "oauth_network");
+      }
+    }
   }
-  const result = await response.json().catch(() => null);
+  let result;
+  try { result = JSON.parse(responseBody); } catch { result = null; }
   if (!response.ok || !result?.access_token) {
     if (result?.error === "invalid_grant") throw nativePushError("oauth_invalid_grant");
     if (["unauthorized_client", "invalid_client"].includes(result?.error) || response.status === 403) {
