@@ -11,16 +11,27 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/dispatch.css?v=date-row">
-  <script src="/dispatch.js?v=date-row" defer></script>
-  <script src="/dispatch-native.js" defer></script>
+  <link rel="stylesheet" href="/dispatch.css?v=shift-1">
+  <script src="/dispatch.js?v=shift-1" defer></script>
+  <script src="/dispatch-native.js?v=shift-1" defer></script>
 </head>
 <body>
   <header>
     <img src="/images/favicon.png" alt="" width="44" height="44">
     <div><span>NeerBeku</span><h1>Dispatch</h1></div>
     <button id="install" hidden>Install app</button>
-    <button id="logout" hidden>Sign out</button>
+    <details id="staff-settings" hidden>
+      <summary>Staff settings</summary>
+      <div class="settings-panel">
+        <section id="dispatch-alerts-settings" hidden aria-labelledby="alerts-title">
+          <h2 id="alerts-title">Android alerts</h2>
+          <p id="dispatch-alerts-status" class="muted" role="status"></p>
+          <button id="dispatch-alerts-test" type="button" hidden>Send test alert</button>
+          <p id="dispatch-alerts-result" class="muted" role="status"></p>
+        </section>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+    </details>
   </header>
   <main>
     <p id="status" role="status" aria-live="polite">Connecting to NeerBeku…</p>
@@ -32,21 +43,19 @@
     </section>
     <section id="dispatch" hidden aria-labelledby="queue-title">
       <div class="board-header">
-        <div><h2 id="queue-title">Today’s orders</h2><span class="muted">India time</span></div>
-        <input id="day" type="date" aria-label="Order date">
+        <div>
+          <h2 id="queue-title">Today’s deliveries</h2>
+          <span id="sync-status" class="muted" role="status"></span>
+        </div>
+        <button id="history-toggle" type="button">Order history</button>
+        <button id="close-order" type="button" hidden>Back to queue</button>
       </div>
-      <div class="metrics" aria-label="Order summary">
-        <div><strong id="count-new">0</strong><span>Need action</span></div>
-        <div><strong id="count-out">0</strong><span>On the way</span></div>
-        <div><strong id="count-done">0</strong><span>Delivered</span></div>
+      <div id="history-controls" class="history-controls" hidden>
+        <label for="day">Date placed (IST)</label>
+        <input id="day" type="date">
       </div>
       <div id="stages" class="stages" role="group" aria-label="Filter by order stage"></div>
-      <div id="orders"></div>
-      <details id="dispatch-alerts-settings" hidden>
-        <summary>Notification settings</summary>
-        <button id="dispatch-alerts-test" type="button" hidden>Send Android test alert</button>
-        <p id="dispatch-alerts-status" class="muted" role="status"></p>
-      </details>
+      <div id="orders" aria-busy="false"></div>
     </section>
   </main>
 </body>

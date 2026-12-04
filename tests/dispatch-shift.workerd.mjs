@@ -1,0 +1,96 @@
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const runtime = new Miniflare(convertV4MiniflareOptions({
+  modules: [{
+    type: 'ESModule', path: 'worker.js', contents: await readFile(process.argv[2] || 'worker.js', 'utf8')
+  }],
+  compatibilityDate: '2026-09-22',
+  d1Databases: { DB: 'dispatch-shift' },
+  bindings: { DISPATCH_GOOGLE_EMAILS: 'staff@example.com' }
+}));
+const target = '2026-12-05';
+const seconds = value => Date.parse(value) / 1000;
+const cookie = '__Host-neerbeku_session=dispatch-fixture';
+const assigned = '2026-12-04T17:00:00Z'; // 22:30 IST yesterday
+const thisShift = '2026-12-04T18:45:00Z'; // 00:15 IST today
+
+try {
+  const db = await runtime.getD1Database('DB');
+  for (const file of ['google-auth-schema.sql', 'migrations/0005_orders.sql',
+    'migrations/0006_dispatch_decisions.sql', 'migrations/0007_dispatch_fulfillment.sql']) {
+    for (const stmt of (await readFile(file, 'utf8')).split(';').map(s => s.trim()).filter(Boolean)) {
+      await db.prepare(stmt).run();
+    }
+  }
+  await db.prepare("INSERT INTO auth_users VALUES ('staff','staff@example.com','Staff',0,0)").run();
+  await db.prepare("INSERT INTO auth_users VALUES ('visitor','visitor@example.com','Visitor',0,0)").run();
+  for (const [token, user] of [['dispatch-fixture','staff'], ['visitor-fixture','visitor']]) {
+    const hash = createHash('sha256').update(token).digest('hex');
+    await db.prepare('INSERT INTO auth_sessions VALUES (?, ?, ?, 0)')
+      .bind(hash, user, Math.floor(Date.now() / 1000) + 3600).run();
+  }
+  const insert = db.prepare(`INSERT INTO orders (order_id, created_at, customer_name, phone, address,
+    items_json, total_amount, delivery_window, order_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const fixture = (id, placedAt, window) => insert.bind(id, seconds(placedAt), 'Sample customer', '0000000000',
+    'Fictional address', '[{"name":"20L with exchange","quantity":2}]', 250, window, '{}');
+  await db.batch([
+    fixture('NB-PRIOR-SCHEDULED', assigned, 'Tomorrow - Morning (8 AM–11 AM) - 2026-12-05 (IST)'),
+    fixture('NB-DATE-FIRST', assigned, '2026-12-05 - Midday (11 AM–2 PM) (IST)'),
+    fixture('NB-LATE-NEW', assigned, 'ASAP - Within 1-2 Hours'),
+    fixture('NB-LATE-OUT', assigned, 'Today - Morning (8 AM–11 AM) - 2026-12-04 (IST)'),
+    fixture('NB-LATE-DONE', assigned, 'ASAP - Within 1-2 Hours'),
+    fixture('NB-LATE-DECLINED', assigned, 'ASAP - Within 1-2 Hours'),
+    fixture('NB-TODAY-ASAP', thisShift, 'ASAP - Within 1-2 Hours'),
+    fixture('NB-FUTURE', thisShift, '2026-12-06 - Morning (8 AM–11 AM) (IST)'),
+    fixture('NB-LEGACY', thisShift, 'Legacy window'),
+    fixture('NB-BAD-DATE', thisShift, '2026-02-31 - Morning (8 AM–11 AM) (IST)')
+  ]);
+  const decision = db.prepare('INSERT INTO dispatch_decisions VALUES (?, ?, ?, 0, ?)');
+  await db.batch([
+    decision.bind('NB-LATE-OUT','accepted','staff','out'),
+    decision.bind('NB-LATE-DONE','accepted','staff','done'),
+    decision.bind('NB-LATE-DECLINED','declined','staff',null)
+  ]);
+
+  const request = (path, session = cookie) => runtime.dispatchFetch('http://dispatch.test/api/dispatch/' + path,
+    { headers: session ? { cookie: session } : {} });
+  const receive = async (path, session = cookie) => {
+    const resp = await request(path, session);
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get('Cache-Control'), 'no-store');
+    return await resp.json();
+  };
+  const shift = 'orders?view=shift&day=' + target;
+  assert.equal((await request(shift, '')).status, 401);
+  assert.equal((await request('order?id=NB-FUTURE', '__Host-neerbeku_session=visitor-fixture')).status, 401);
+  assert.equal((await request('order?id=NB-FUTURE', '')).status, 401);
+  assert.equal((await request('order?id=../x')).status, 400);
+  assert.equal((await request('order?id=NB-UNKNOWN')).status, 404);
+  assert.equal((await request('orders?day=2026-02-31')).status, 400);
+  assert.equal((await request('orders?day=' + target + '&view=unknown')).status, 400);
+  const { orders, nextOffset } = await receive(shift);
+  assert.equal(nextOffset, null);
+  assert.deepEqual(orders.map(o => o.id), ['NB-LATE-NEW', 'NB-LATE-OUT', 'NB-BAD-DATE', 'NB-LEGACY',
+    'NB-TODAY-ASAP', 'NB-PRIOR-SCHEDULED', 'NB-DATE-FIRST']);
+  assert.deepEqual(orders.filter(o => o.carryover).map(o => o.id), ['NB-LATE-NEW','NB-LATE-OUT']);
+  assert.equal(orders.find(o => o.id === 'NB-PRIOR-SCHEDULED').deliveryDay, target);
+  assert.equal(orders.find(o => o.id === 'NB-TODAY-ASAP').deliveryDay, target);
+  const history = await receive('orders?day=2026-12-04');
+  assert.equal(history.orders.length, 6);
+  assert.ok(history.orders.some(o => o.id === 'NB-LATE-DECLINED'));
+  assert.ok(!(await receive('orders?view=placed&day=' + target)).orders.some(o => o.id === 'NB-DATE-FIRST'));
+  assert.equal((await receive('order?id=NB-FUTURE')).order.id, 'NB-FUTURE');
+
+  await db.batch(Array.from({ length: 103 }, (_, n) =>
+    fixture('NB-PAGE-' + String(n).padStart(3, '0'), thisShift, 'ASAP - Within 1-2 Hours')));
+  const first = await receive(shift);
+  const second = await receive(shift + '&offset=' + first.nextOffset);
+  assert.equal(first.nextOffset, 100);
+  assert.equal(first.orders.length, 100);
+  assert.equal(second.nextOffset, null);
+  assert.equal(new Set([...first.orders, ...second.orders].map(o => o.id)).size, 110);
+  console.log('PASS: workerd/D1 IST boundary, due dates, carryovers, terminal exclusion, history, staff-only lookup and pagination');
+} finally { await runtime.dispose(); }

@@ -2,6 +2,8 @@ package com.neerbeku.team;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import com.google.firebase.FirebaseApp;
@@ -16,6 +18,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.RemoteException;
+import java.util.regex.Pattern;
 import android.support.customtabs.ICustomTabsCallback;
 import android.support.customtabs.ICustomTabsService;
 
@@ -24,6 +27,13 @@ public final class DispatchLauncher extends Activity {
     private static final String TABS_SERVICE = "android.support.customtabs.action.CustomTabsService";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private static final int ALERT_PERMISSION = 110;
+    private static final Pattern ORDER_REFERENCE = Pattern.compile("[A-Za-z0-9_-]{3,80}");
+    private String orderReference;
+
+    static boolean validOrderReference(String value) {
+        return value != null && ORDER_REFERENCE.matcher(value).matches();
+    }
+
     private Uri dispatchUri = DISPATCH;
     private Uri entryUri = DISPATCH;
     private boolean browserStarted;
@@ -61,9 +71,15 @@ public final class DispatchLauncher extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Uri data = getIntent().getData();
+        if (data != null && "neerbeku-dispatch".equals(data.getScheme()) && "order".equals(data.getHost())
+                && data.getPathSegments().size() == 1 && validOrderReference(data.getLastPathSegment())) {
+            orderReference = data.getLastPathSegment();
+        }
+        dispatchUri = withDispatchHints(null);
         if (getIntent().getBooleanExtra("androidPushTest", false)) {
             entryUri = DISPATCH.buildUpon().appendQueryParameter("androidPushTest", "1").build();
-            dispatchUri = entryUri;
+            dispatchUri = withDispatchHints(null);
         }
         if (FirebaseApp.getApps(this).isEmpty()) {
             startBrowser();
@@ -85,23 +101,39 @@ public final class DispatchLauncher extends Activity {
         if (code == ALERT_PERMISSION) prepareNativeDispatch();
     }
 
-    private void prepareNativeDispatch() {
-        dispatchUri = entryUri.buildUpon().fragment("native-alerts=off").build();
+    private Uri withDispatchHints(String token) {
+        String fragment = orderReference == null ? "" : "order=" + Uri.encode(orderReference);
+        if (token != null) fragment += (fragment.isEmpty() ? "" : "&") + "native-alerts=" + Uri.encode(token);
+        return entryUri.buildUpon().encodedFragment(fragment.isEmpty() ? null : fragment).build();
+    }
+
+    private boolean alertsEnabled() {
         if (Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) return false;
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = manager.getNotificationChannel(DispatchMessagingService.CHANNEL);
+            if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+        }
+        return true;
+    }
+
+    private void prepareNativeDispatch() {
+        if (!alertsEnabled()) {
+            dispatchUri = withDispatchHints("off");
             startBrowser();
             return;
         }
         String prior = getSharedPreferences("native_alerts", MODE_PRIVATE).getString("device_token", null);
-        dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" +
-            (prior == null ? "retry" : Uri.encode(prior))).build();
+        dispatchUri = withDispatchHints(prior == null ? "retry" : prior);
         handler.postDelayed(this::startBrowser, 3000);
         FirebaseMessaging.getInstance().getToken().addOnCompleteListener(this, task -> {
             if (task.isSuccessful() && task.getResult() != null) {
                 String token = task.getResult();
                 getSharedPreferences("native_alerts", MODE_PRIVATE).edit().putString("device_token", token).apply();
                 if (!browserStarted && !isDestroyed() && !isFinishing()) {
-                    dispatchUri = entryUri.buildUpon().encodedFragment("native-alerts=" + Uri.encode(token)).build();
+                    dispatchUri = withDispatchHints(token);
                 }
             }
             startBrowser();

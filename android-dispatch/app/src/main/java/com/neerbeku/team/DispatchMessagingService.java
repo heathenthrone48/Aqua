@@ -8,12 +8,13 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.net.Uri;
 import java.util.Map;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
 public final class DispatchMessagingService extends FirebaseMessagingService {
-    private static final String CHANNEL = "neerbeku_orders";
+    static final String CHANNEL = "neerbeku_orders";
 
     @Override public void onNewToken(String token) {
         getSharedPreferences("native_alerts", MODE_PRIVATE).edit().putString("device_token", token).apply();
@@ -31,10 +32,17 @@ public final class DispatchMessagingService extends FirebaseMessagingService {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL, "NeerBeku order alerts", NotificationManager.IMPORTANCE_HIGH));
         }
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-            new Intent(this, DispatchLauncher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Map<String, String> data = message.getData();
+        String ref = line(data, "order_ref", 80);
+        Intent target = new Intent(this, DispatchLauncher.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (!test && DispatchLauncher.validOrderReference(data.get("order_ref"))) {
+            target.setData(Uri.parse("neerbeku-dispatch://order").buildUpon().appendPath(ref).build());
+        }
+        // Intent data is part of PendingIntent identity: two tray alerts must
+        // open their own orders, even if they arrive in quick succession.
+        PendingIntent open = PendingIntent.getActivity(this, 0, target,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         String genericTitle = test ? "NeerBeku test alert" : "New NeerBeku order";
         String genericBody = test ? "Native Android notifications are working." : "Open Dispatch to view the order.";
         Notification publicAlert = newBuilder()
@@ -45,7 +53,6 @@ public final class DispatchMessagingService extends FirebaseMessagingService {
                 .setContentIntent(open).setPublicVersion(publicAlert)
                 .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true);
 
-        String ref = line(data, "order_ref", 80);
         String items = line(data, "order_items", 200);
         String total = line(data, "order_total", 24);
         String window = line(data, "delivery_window", 72);
