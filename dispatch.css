@@ -261,8 +261,26 @@ input[type="checkbox"], input[type="radio"] { padding: 0; min-height: 0; inline-
 .compact-card .group-person .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compact-total { display: grid; justify-items: end; white-space: nowrap; font-size: .85rem; }
 .compact-total span { color: #9b211a; font-size: .66rem; font-weight: 850; }
-.compact-disclosure { flex: 0 0 32px; border: 0; background: transparent; padding: 0; }
-.quick-accept { flex: 0 0 44px; width: 44px; padding: 0; font-size: 1rem; }
+.compact-disclosure, .quick-accept { display: grid; place-items: center; }
+.compact-disclosure { flex: 0 0 36px; border: 0; background: transparent; padding: 0; }
+.compact-disclosure::before {
+  content: '';
+  inline-size: 8px;
+  block-size: 8px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.compact-disclosure[aria-expanded="true"]::before { transform: translateY(2px) rotate(225deg); }
+.quick-accept { flex: 0 0 44px; width: 44px; padding: 0; }
+.quick-accept::before {
+  content: '';
+  inline-size: 7px;
+  block-size: 13px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
 #decision-sheet {
   width: min(100%, 35rem); max-width: none; max-height: 88vh; margin: auto auto 0;
   padding: .65rem .95rem max(.9rem, env(safe-area-inset-bottom));
