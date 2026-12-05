@@ -18,6 +18,7 @@
 <meta name="google-client-id" content="851382474898-i55srvunioh0mgc4gv46bgh0mbf2u73g.apps.googleusercontent.com"/>
 <link href="styles.css" rel="stylesheet"/>
 <link href="cart-design.css" rel="stylesheet"/><link rel="stylesheet" href="footer.css">
+  <link rel="stylesheet" href="/order-tracking.css?v=1">
 </head>
 <body class="cart-page delivery-checkout-page">
 <header class="store-header">
@@ -276,6 +277,7 @@
 <strong class="confirm-ref-code" id="order-ref-code">NEER-AQUA-0000</strong>
 <span class="confirm-ref-note">Please quote this reference when contacting us about your order.</span>
 </div>
+<a class="order-tracking-cta" id="confirm-tracking" href="/track-order" hidden>Track your order</a>
 <div class="confirm-summary confirm-summary-card">
 <div class="confirm-summary-top"><h3>Order summary</h3><span class="confirm-ready">Ready to order</span></div>
 <p class="confirm-payment-method">Payment method: Cash on delivery</p>
@@ -298,7 +300,7 @@
 <div><dt>Deliver To</dt><dd id="confirm-address">—</dd></div>
 <div><dt>Contact</dt><dd id="confirm-contact">—</dd></div>
 </dl>
-<p><a id="confirm-tracking" href="/track-order" hidden>Track your order</a></p>
+
 <p class="confirm-help">Questions about your order? Call us on <a href="tel:+916364636093">+91 63646 36093</a>.</p>
 <button class="submit-btn confirm-btn" onclick="window.location.href='index.html'" type="button">Place Another Order</button>
 </div>
@@ -347,7 +349,8 @@
 <script src="catalog.js"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="location-picker.js"></script>
-<script src="app.js?v=order-tracking-1"></script>
+<script src="/order-tracking.js?v=2"></script>
+  <script src="app.js?v=order-tracking-3"></script>
 <!-- Testing Staging Deployement env -->
 </body>
 </html>
