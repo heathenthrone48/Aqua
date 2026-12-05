@@ -30,6 +30,20 @@ let viewError = '';
 const expanded = new Set();
 const pendingOrders = new Set();
 
+const markedOrders = new Set();
+const openGroups = new Set();
+let selectMode = false;
+let visibleGroups = 1;
+let overdueFirst = true;
+let expandEverything = false;
+let sheetRequest = null;
+let compactMode = false;
+let recentAcceptance = null;
+let undoTimer;
+let undoPending = false;
+const packingPending = new Set();
+try { compactMode = localStorage.getItem('dispatch-compact') === 'true'; } catch {}
+
 function orderStage(order) {
   if (!order.decision) return 'new';
   return order.decision === 'declined' ? 'declined' : order.stage || 'packing';
@@ -40,13 +54,32 @@ function renderBoard() {
   for (const order of orderList) counts[orderStage(order)]++;
   for (const button of get('stages').children) {
     const key = button.dataset.stage;
-    button.lastElementChild.textContent = counts[key];
+    button.firstElementChild.textContent = counts[key];
+    button.setAttribute('aria-label', stageNames[key] + ', ' + counts[key] + (counts[key] === 1 ? ' order' : ' orders'));
     button.setAttribute('aria-pressed', String(key === selectedStage));
   }
   const visible = focusedOrder ? orderList : orderList.filter(order => orderStage(order) === selectedStage);
   const oldFocus = document.activeElement?.closest('#orders article');
   const focusKey = document.activeElement?.dataset.focus;
-  orders.replaceChildren(...visible.map(orderCard));
+  get('stages').dataset.active = selectedStage;
+  const packingView = !focusedOrder && selectedStage === 'packing';
+  document.body.classList.toggle('packing-view', packingView && !historyMode && !queue.hidden);
+  renderAcceptanceFeedback();
+  const actionable = !focusedOrder && !historyMode && selectedStage === 'new';
+  if (actionable && visible.length) renderLiveQueue(visible);
+  else {
+    renderQueueTools([]);
+    const boxes = packingView || visible.some(order => focusedOrder && orderStage(order) === 'packing');
+    if (boxes && visible.length) {
+      const byCustomer = new Map();
+      for (const order of visible) {
+        const key = historyMode || focusedOrder ? order.id : groupingKey(order);
+        if (!byCustomer.has(key)) byCustomer.set(key, []);
+        byCustomer.get(key).push(order);
+      }
+      orders.replaceChildren(...Array.from(byCustomer.values(), packingCard));
+    } else orders.replaceChildren(...visible.map(orderCard));
+  }
   if (!visible.length && viewError) orders.append(element('p', viewError, 'empty'));
   else if (!visible.length && lastSync) {
     orders.append(element('p', emptyStage[selectedStage] + (historyMode ? ' on this date.' : '.'), 'empty'));
@@ -61,10 +94,12 @@ function renderBoard() {
 }
 
 for (const [key, label] of stages) {
-  const button = element('button', label);
+  const button = element('button');
+  button.type = 'button';
   button.dataset.stage = key;
-  button.append(element('span', '0'));
+  button.append(element('span', '0', 'stage-count'), element('span', label, 'stage-label'));
   button.onclick = () => {
+    if (selectedStage !== key) resetQueueSelection();
     selectedStage = key;
     renderBoard();
   };
@@ -104,9 +139,16 @@ function showLogin(message) {
   requestVersion++;
   orderList = [];
   expanded.clear();
+  resetQueueSelection();
+  clearRecentAcceptance();
+  document.body.classList.remove('packing-view');
+  if (get('decision-sheet').open) get('decision-sheet').close();
+  get('history-toggle').hidden = true;
   selectedStage = 'new';
   renderBoard();
   queue.hidden = true;
+  document.body.classList.remove('compact-shift');
+  get('compact-sync').hidden = true;
   get('staff-settings').hidden = true;
   get('staff-settings').open = false;
   lastView = '';
@@ -123,6 +165,7 @@ async function connect() {
     get('login').hidden = true;
     get('switch-account').hidden = true;
     get('staff-settings').hidden = false;
+    get('history-toggle').hidden = false;
     queue.hidden = false;
     status.textContent = '';
     await refresh();
@@ -247,7 +290,7 @@ function orderCard(order) {
     button.dataset.focus = value;
     button.disabled = pendingOrders.has(order.id);
     button.onclick = () => {
-      if (value === 'declined' && !confirm('Decline order ' + order.id + '?')) return;
+      if (value === 'declined') return showDecisionSheet([order], value);
       void updateOrder(endpoint, { orderId: order.id, [endpoint]: value });
     };
     actions.append(button);
@@ -295,6 +338,486 @@ async function updateOrder(endpoint, payload) {
   }
 }
 
+function resetQueueSelection() {
+  markedOrders.clear();
+  openGroups.clear();
+  selectMode = false;
+  expandEverything = false;
+  visibleGroups = 1;
+}
+
+function queueButton(label, className, action) {
+  const button = element('button', label, className);
+  button.type = 'button';
+  button.onclick = action;
+  return button;
+}
+
+const queueIconPaths = {
+  call: 'M6 3H3c-1 0-1 1-1 2 0 9 8 17 17 17 1 0 2 0 2-1v-3l-5-3-2 2c-3-1-6-4-7-7l2-2-3-5Z',
+  maps: 'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z'
+};
+
+function contactIcon(label, href, mark) {
+  const link = actionLink('', href);
+  link.className = 'contact-icon';
+  link.setAttribute('aria-label', label);
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', queueIconPaths[mark]);
+  svg.append(path);
+  link.append(svg);
+  return link;
+}
+
+const labelForOrders = count => count === 1 ? '1 order' : count + ' orders';
+const displayName = order => order.name || 'Customer';
+const shortArea = address => String(address || '').split(',').map(part => part.trim())
+  .filter(Boolean).slice(-3, -1).join(', ').replace(/\b\d{6}\b/g, '').trim();
+const dayNumber = day => Date.parse(day + 'T00:00:00Z') / 86_400_000;
+const daysPast = order => Math.max(0, dayNumber(today()) - dayNumber(order.deliveryDay)) || 0;
+const intPrice = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const totalFor = rows => rows.reduce((acc, order) => acc + order.total, 0);
+const formatWindow = order => (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
+  .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$/, '').replace(/ \(IST\)$/, '')
+  .replace('ASAP - Within 1-2 Hours', 'ASAP · 1–2 hours');
+let activeNew = [];
+
+function renderQueueTools(visible) {
+  activeNew = visible;
+  const valid = new Set(visible.map(order => order.id));
+  for (const id of markedOrders) if (!valid.has(id)) markedOrders.delete(id);
+  get('queue-tools').hidden = !visible.length;
+  const compactShift = compactMode && !focusedOrder && !historyMode && !queue.hidden;
+  document.body.classList.toggle('compact-shift', compactShift);
+  get('compact-sync').hidden = !compactShift && !document.body.classList.contains('packing-view');
+  get('expand-all').hidden = !compactMode;
+  get('expand-all').textContent = expandEverything ? 'Collapse all' : 'Expand all';
+  get('sort-queue').setAttribute('aria-pressed', String(overdueFirst));
+  get('sort-queue').textContent = overdueFirst ? 'Overdue first' : 'Newest first';
+  const banner = get('overdue-banner');
+  const late = visible.filter(order => order.carryover && order.deliveryDay).sort((a, b) => a.deliveryDay.localeCompare(b.deliveryDay));
+  banner.hidden = !late.length;
+  if (late.length) {
+    const oldest = late[0];
+    const count = late.length;
+    const sameDate = late.every(order => order.deliveryDay === oldest.deliveryDay);
+    const when = (sameDate ? 'Due ' : 'Oldest due ') + readableDate(oldest.deliveryDay);
+    const all = count === visible.length && count > 1 ? 'All ' : '';
+    banner.textContent = compactMode ? count + ' overdue · ' + when :
+      all + labelForOrders(count) + (count === 1 ? ' is overdue. ' : ' are overdue. ') +
+      when + ', ' + daysPast(oldest) + (daysPast(oldest) === 1 ? ' day late.' : ' days late.');
+  }
+  updateBulkBar();
+}
+
+function updateBulkBar() {
+  const count = markedOrders.size;
+  const eligible = activeNew.length;
+  get('bulk-bar').hidden = !eligible;
+  document.body.classList.toggle('has-bulk', Boolean(eligible));
+  const select = get('select-mode');
+  select.textContent = selectMode ? 'Clear' : 'Select';
+  select.setAttribute('aria-pressed', String(selectMode));
+  get('bulk-decline').hidden = !count;
+  get('bulk-accept').disabled = Boolean(pendingOrders.size || (!count && (selectMode || eligible > 200)));
+  get('bulk-accept').textContent = count ? 'Accept ' + labelForOrders(count) :
+    eligible > 200 ? 'Select up to 200' : 'Accept all ' + labelForOrders(eligible);
+}
+
+function markGroup(rows, checked) {
+  selectMode = true;
+  if (checked && markedOrders.size + rows.filter(row => !markedOrders.has(row.id)).length > 200) {
+    status.textContent = 'Select at most 200 orders at once.';
+  } else {
+    for (const row of rows) checked ? markedOrders.add(row.id) : markedOrders.delete(row.id);
+  }
+  renderBoard();
+}
+
+function groupingKey(order) {
+  const phone = String(order.phone || '').replace(/\D/g, '');
+  const address = String(order.address || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const name = displayName(order).trim().toLowerCase().replace(/\s+/g, ' ');
+  // Never combine customers just because their name, phone or neighborhood matches.
+  return get('group-orders').checked && phone.length >= 7 && address && order.name ?
+    JSON.stringify([name, phone, address]) : order.id;
+}
+
+function renderLiveQueue(visible) {
+  renderQueueTools(visible);
+  const list = overdueFirst ? visible : [...visible].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
+  const groups = new Map();
+  for (const order of list) {
+    const key = groupingKey(order);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(order);
+  }
+  const sets = [...groups.values()];
+  const shown = compactMode || expandEverything ? sets : sets.slice(0, visibleGroups);
+  orders.replaceChildren(...shown.map(rows => groupedCard(rows, compactMode && !expandEverything && !openGroups.has(rows[0].id))));
+  const left = sets.slice(shown.length).flat();
+  if (left.length) {
+    const more = element('div', '', 'show-more');
+    const copy = element('div');
+    copy.append(element('strong', labelForOrders(left.length).replace(' order', ' more order')),
+      element('span', (left.every(order => order.carryover) ? 'All overdue · ' : '') +
+        (get('group-orders').checked ? 'Grouped by customer' : 'Individual orders'), 'muted'));
+    more.append(copy, queueButton('Show', '', () => { visibleGroups = sets.length; renderBoard(); }));
+    orders.append(more);
+  }
+}
+
+function groupedCard(rows, compact) {
+  const first = rows[0], late = rows.filter(row => row.carryover), pending = rows.some(row => pendingOrders.has(row.id));
+  const card = element('article', '', 'group-card' + (compact ? ' compact-card' : '') + (late.length ? ' overdue-card' : ''));
+  card.dataset.order = first.id;
+  const heading = element('div', '', 'group-heading');
+  const checkbox = element('input');
+  checkbox.type = 'checkbox';
+  checkbox.dataset.focus = 'select';
+  checkbox.setAttribute('aria-label', 'Select ' + labelForOrders(rows.length) + ' for ' + displayName(first));
+  checkbox.checked = rows.every(row => markedOrders.has(row.id));
+  checkbox.indeterminate = !checkbox.checked && rows.some(row => markedOrders.has(row.id));
+  checkbox.disabled = pending;
+  checkbox.onchange = () => markGroup(rows, checkbox.checked);
+  const person = element('div', '', 'group-person');
+  const area = shortArea(first.address);
+  person.append(element('h3', displayName(first)), element('p', [area, labelForOrders(rows.length)].filter(Boolean).join(' · '), 'muted'));
+  heading.append(checkbox, person);
+  const open = () => {
+    if (openGroups.has(first.id)) openGroups.delete(first.id);
+    else openGroups.add(first.id);
+    renderBoard();
+  };
+  if (compact) {
+    const summary = element('div', '', 'compact-total');
+    summary.append(element('strong', intPrice.format(totalFor(rows))), element('span', /^ASAP/.test(first.window) ? 'ASAP' :
+      late.length ? 'Overdue' : 'Scheduled'));
+    const disclosure = queueButton('⌄', 'compact-disclosure', open);
+    disclosure.dataset.focus = 'disclosure';
+    disclosure.setAttribute('aria-label', 'Expand ' + displayName(first));
+    disclosure.setAttribute('aria-expanded', 'false');
+    const accept = queueButton('✓', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
+    accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
+    accept.disabled = pending;
+    heading.append(summary, disclosure, accept);
+    card.append(heading);
+    return card;
+  }
+  const phone = (first.phone || '').replace(/[^0-9+]/g, '');
+  if (/^\+?\d{5,20}$/.test(phone)) heading.append(contactIcon('Call', 'tel:' + phone, 'call'));
+  const location = Number.isFinite(first.latitude) && Number.isFinite(first.longitude) ?
+    first.latitude + ',' + first.longitude : first.address;
+  if (location) {
+    const map = contactIcon('Maps', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(location), 'maps');
+    map.target = '_blank';
+    map.rel = 'noopener';
+    heading.append(map);
+  }
+  if (compactMode && !expandEverything) {
+    const collapse = queueButton('⌃', 'compact-disclosure', open);
+    collapse.dataset.focus = 'disclosure';
+    collapse.setAttribute('aria-label', 'Collapse ' + displayName(first));
+    collapse.setAttribute('aria-expanded', 'true');
+    heading.append(collapse);
+  }
+  card.append(heading);
+  const badges = element('div', '', 'order-badges');
+  if (late.length) {
+    const days = Math.max(...late.map(daysPast));
+    badges.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
+  }
+  for (const window of new Set(rows.map(formatWindow).filter(Boolean))) badges.append(element('span', window, 'slot-pill'));
+  card.append(badges);
+  const lines = element('div', '', 'group-lines');
+  for (const order of rows) {
+    const line = element('div', '', 'group-line');
+    const details = element('div');
+    const items = element('ul', '', 'order-items');
+    for (const item of order.items) items.append(element('li', item.quantity + ' × ' + item.name));
+    details.append(items, element('small', order.id, 'muted'));
+    line.append(details, element('strong', price.format(order.total)));
+    lines.append(line);
+  }
+  card.append(lines);
+  const units = rows.flatMap(row => row.items).reduce((a, item) => {
+    const label = /\bcase\b/i.test(item.name) ? 'case' : /\b(?:can|jar|20\s*l)\b/i.test(item.name) ? 'can' : 'item';
+    a[label] += item.quantity;
+    return a;
+  }, { can:0, case:0, item:0 });
+  const unitsText = Object.entries(units).filter(([,n]) => n)
+    .map(([unit,n]) => n + ' ' + unit + (n === 1 ? '' : 's')).join(' · ');
+  const total = element('div', '', 'group-total');
+  total.append(element('span', unitsText || labelForOrders(rows.length), 'muted'), element('strong', price.format(totalFor(rows))));
+  card.append(total);
+  const address = element('details', '', 'group-address');
+  address.open = expanded.has(first.id);
+  address.ontoggle = () => {
+    if (!address.isConnected) return;
+    if (address.open) expanded.add(first.id); else expanded.delete(first.id);
+  };
+  const summary = element('summary', first.address || 'Delivery address');
+  summary.dataset.focus = 'details';
+  address.append(summary, element('p', first.address));
+  card.append(address);
+  const actions = element('div', '', 'actions order-actions');
+  const accept = queueButton('✓  Accept and pack' + (rows.length === 2 ? ' both' : rows.length > 2 ? ' ' + rows.length : ''),
+    'primary', () => showDecisionSheet(rows, 'accepted'));
+  const decline = queueButton('Decline…', 'decline', () => showDecisionSheet(rows, 'declined'));
+  accept.disabled = decline.disabled = pending || rows.length > 200;
+  actions.append(accept, decline);
+  card.append(actions);
+  return card;
+}
+
+function showDecisionSheet(rows, decision) {
+  if (get('decision-sheet').open || pendingOrders.size || !rows.length || rows.length > 200) return;
+  const decline = decision === 'declined';
+  const copy = labelForOrders(rows.length);
+  sheetRequest = { rows: [...rows], decision };
+  const title = get('sheet-title');
+  title.textContent = (decline ? 'Decline ' : 'Accept ') + copy + '?';
+  const names = [...new Set(rows.map(displayName))];
+  const refs = rows.slice(0, 3).map(row => row.id).join(' and ') + (rows.length > 3 ? ' and ' + (rows.length - 3) + ' more' : '');
+  get('sheet-orders').textContent = (names.length === 1 ? names[0] : names.length + ' customers') + ' · ' + refs +
+    ' · ' + price.format(totalFor(rows));
+  get('decision-form').reset();
+  get('sheet-reasons').hidden = !decline;
+  get('sheet-reasons').disabled = !decline;
+  get('sheet-cancel').textContent = decline ? (rows.length === 1 ? 'Keep order' : 'Keep orders') : 'Cancel';
+  const confirmButton = get('sheet-submit');
+  confirmButton.textContent = (decline ? 'Decline ' : 'Accept ') + copy;
+  confirmButton.classList.toggle('destructive', decline);
+  get('decision-sheet').showModal();
+  get('sheet-cancel').focus();
+}
+
+async function submitBatch(event) {
+  event.preventDefault();
+  const request = sheetRequest;
+  if (!request) return;
+  const reason = new FormData(event.currentTarget).get('decline-reason');
+  const ids = request.rows.map(row => row.id);
+  const version = sessionVersion;
+  get('decision-sheet').close();
+  for (const id of ids) pendingOrders.add(id);
+  updateBulkBar();
+  renderBoard();
+  status.textContent = 'Saving ' + labelForOrders(ids.length) + '…';
+  try {
+    const result = await api('/api/dispatch/batch-decision', { orderIds: ids, decision: request.decision, reason });
+    if (version !== sessionVersion) return;
+    for (const id of ids) markedOrders.delete(id);
+    if (!markedOrders.size) selectMode = false;
+    if (request.decision === 'declined') {
+      status.textContent = 'Declined ' + labelForOrders(ids.length) + '.';
+    } else if (historyMode || focusedOrder) {
+      status.textContent = 'Moved ' + labelForOrders(ids.length) + ' to Packing.';
+    } else {
+      status.textContent = '';
+      selectedStage = 'packing';
+      clearRecentAcceptance();
+      if (result.receipt) {
+        recentAcceptance = { receipt: result.receipt, count: result.updated, expires: Date.now() + result.undoSeconds * 1000 };
+        undoTimer = setTimeout(renderAcceptanceFeedback, result.undoSeconds * 1000);
+      }
+    }
+    await refresh();
+  } catch (error) {
+    if (version !== sessionVersion) return;
+    if (error.status === 409) {
+      await refresh();
+      if (version === sessionVersion) status.textContent = error.message;
+    } else handleError(error);
+  } finally {
+    for (const id of ids) pendingOrders.delete(id);
+    if (version === sessionVersion) renderBoard();
+  }
+}
+
+function clearRecentAcceptance() {
+  clearTimeout(undoTimer);
+  recentAcceptance = null;
+  renderAcceptanceFeedback();
+}
+
+function renderAcceptanceFeedback() {
+  const box = get('packing-feedback');
+  const current = recentAcceptance;
+  box.hidden = !current || focusedOrder || historyMode || selectedStage !== 'packing' || queue.hidden;
+  if (!box.hidden) {
+    get('packing-feedback-text').textContent = labelForOrders(current.count) + ' accepted and moved to Packing';
+    const undo = get('packing-undo');
+    undo.hidden = Date.now() >= current.expires;
+    undo.disabled = undoPending;
+  }
+}
+
+get('packing-undo').onclick = async () => {
+  const current = recentAcceptance;
+  if (!current || Date.now() >= current.expires || undoPending) return;
+  const version = sessionVersion;
+  undoPending = true;
+  renderAcceptanceFeedback();
+  try {
+    const result = await api('/api/dispatch/undo-accept', { receipt: current.receipt });
+    if (version !== sessionVersion) return;
+    if (current === recentAcceptance) clearRecentAcceptance();
+    selectedStage = 'new';
+    status.textContent = 'Returned ' + labelForOrders(result.updated) + ' to New.';
+    await refresh();
+  } catch (error) {
+    if (version !== sessionVersion) return;
+    if (error.status === 409 && current === recentAcceptance) clearRecentAcceptance();
+    handleError(error);
+    if (error.status === 409) await refresh();
+  } finally {
+    undoPending = false;
+    renderAcceptanceFeedback();
+  }
+};
+
+function packingCard(rows) {
+  const first = rows[0], late = rows.filter(order => order.carryover);
+  const items = rows.flatMap(order => order.items.map((item, index) => ({
+    order, item, index, checked: (order.packed || []).includes(index)
+  })));
+  const count = items.filter(line => line.checked).length;
+  const missing = items.length - count;
+  const pending = rows.some(order => packingPending.has(order.id) || pendingOrders.has(order.id));
+  const card = element('article', '', 'packing-card');
+  card.dataset.order = first.id;
+  const progress = element('progress', '', 'pack-progress');
+  progress.max = items.length || 1;
+  progress.value = count;
+  progress.setAttribute('aria-label', count + ' of ' + items.length + ' items packed');
+  card.append(progress);
+  const body = element('div', '', 'packing-card-body');
+  const top = element('div', '', 'pack-top');
+  const person = element('div', '', 'group-person');
+  person.append(element('h3', displayName(first)), element('p', [
+    shortArea(first.address), labelForOrders(rows.length), price.format(totalFor(rows))
+  ].filter(Boolean).join(' · '), 'muted'));
+  top.append(person);
+  const phone = (first.phone || '').replace(/[^0-9+]/g, '');
+  if (/^\+?\d{5,20}$/.test(phone)) top.append(contactIcon('Call', 'tel:' + phone, 'call'));
+  const location = Number.isFinite(first.latitude) && Number.isFinite(first.longitude) ?
+    first.latitude + ',' + first.longitude : first.address;
+  if (location) {
+    const map = contactIcon('Maps', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(location), 'maps');
+    map.target = '_blank';
+    map.rel = 'noopener';
+    top.append(map);
+  }
+  body.append(top);
+  const counts = element('div', '', 'pack-counts');
+  if (late.length) {
+    const days = Math.max(...late.map(daysPast));
+    counts.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
+  }
+  counts.append(element('strong', count + ' of ' + items.length + ' items packed'));
+  body.append(counts, element('p', 'Tick each item as it is packed', 'pack-label'));
+  for (const { order, item, index, checked } of items) {
+    const line = element('label', '', 'pack-line' + (checked ? ' packed' : ''));
+    const control = element('input');
+    control.type = 'checkbox';
+    control.dataset.focus = order.id + ':' + index;
+    control.checked = checked;
+    control.disabled = packingPending.has(order.id) || pendingOrders.has(order.id);
+    control.onchange = () => void savePackedItem(order.id, index, control.checked);
+    const copy = element('span');
+    copy.append(element('strong', item.quantity + ' × ' + item.name), element('small', order.id));
+    line.append(control, copy);
+    body.append(line);
+  }
+  const action = queueButton(missing || !items.length ? 'Pack all items to continue' : 'Mark out for delivery',
+    'primary packing-out', () => void sendPackedGroup(rows));
+  action.dataset.focus = 'pack-out';
+  action.disabled = Boolean(missing || !items.length || pending || rows.length > 200);
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M2 5h12v10H2zM14 9h4l4 4v2h-8M6 17a2 2 0 1 0 0 .1Zm12 0a2 2 0 1 0 0 .1Z');
+  icon.append(path);
+  action.prepend(icon);
+  body.append(action, element('p', missing ? missing + (missing === 1 ? ' item left to pack' : ' items left to pack') :
+    items.length ? 'All items packed' : 'No items are available to pack', 'pack-help muted'));
+  card.append(body);
+  return card;
+}
+
+async function savePackedItem(orderId, itemIndex, packed) {
+  if (packingPending.has(orderId) || pendingOrders.has(orderId)) return;
+  const version = sessionVersion;
+  packingPending.add(orderId);
+  renderBoard();
+  try {
+    const result = await api('/api/dispatch/pack-item', { orderId, itemIndex, packed });
+    if (version !== sessionVersion) return;
+    const current = orderList.find(order => order.id === orderId);
+    if (current) current.packed = result.packed;
+    if (recentAcceptance && packed) {
+      // The server also prevents Undo when anyone has started packing.
+      get('packing-undo').title = 'Undo is unavailable once packing starts';
+    }
+    await refresh();
+  } catch (error) {
+    if (version !== sessionVersion) return;
+    handleError(error);
+    if (error.status === 409) await refresh();
+  } finally {
+    packingPending.delete(orderId);
+    if (version === sessionVersion) renderBoard();
+  }
+}
+
+async function sendPackedGroup(rows) {
+  if (rows.some(order => packingPending.has(order.id) || pendingOrders.has(order.id))) return;
+  const version = sessionVersion, orderIds = rows.map(order => order.id);
+  for (const id of orderIds) pendingOrders.add(id);
+  renderBoard();
+  try {
+    const response = await api('/api/dispatch/packing-out', { orderIds });
+    if (version !== sessionVersion) return;
+    status.textContent = 'Marked ' + labelForOrders(response.updated) + ' out for delivery.';
+    await refresh();
+  } catch (error) {
+    if (version !== sessionVersion) return;
+    handleError(error);
+    if (error.status === 409) await refresh();
+  } finally {
+    for (const id of orderIds) pendingOrders.delete(id);
+    if (version === sessionVersion) renderBoard();
+  }
+}
+
+get('compact-mode').checked = compactMode;
+document.body.classList.toggle('compact-queue', compactMode);
+get('compact-mode').onchange = event => {
+  compactMode = event.target.checked;
+  try { localStorage.setItem('dispatch-compact', String(compactMode)); } catch {}
+  document.body.classList.toggle('compact-queue', compactMode);
+  expandEverything = false;
+  openGroups.clear();
+  get('staff-settings').open = false;
+  renderBoard();
+};
+get('group-orders').onchange = () => { visibleGroups = 1; openGroups.clear(); renderBoard(); };
+get('sort-queue').onclick = () => { overdueFirst = !overdueFirst; renderBoard(); };
+get('expand-all').onclick = () => { expandEverything = !expandEverything; openGroups.clear(); renderBoard(); };
+get('select-mode').onclick = () => { selectMode = !selectMode; markedOrders.clear(); renderBoard(); };
+const selectedOrders = () => activeNew.filter(row => markedOrders.has(row.id));
+get('bulk-decline').onclick = () => showDecisionSheet(selectedOrders(), 'declined');
+get('bulk-accept').onclick = () => showDecisionSheet(selectMode ? selectedOrders() : activeNew, 'accepted');
+get('sheet-cancel').onclick = () => get('decision-sheet').close();
+get('decision-sheet').addEventListener('close', () => { sheetRequest = null; });
+get('decision-form').onsubmit = submitBatch;
+
 function handleError(error) {
   if (error.status === 401) {
     showLogin('Your staff session ended. Sign in again.');
@@ -318,13 +841,18 @@ function setSync(message, state) {
   const sync = get('sync-status');
   if (sync.textContent !== message) sync.textContent = message;
   sync.dataset.state = state;
+  const compactSync = get('compact-sync');
+  compactSync.textContent = message.replace(/ IST$/, '');
+  compactSync.dataset.state = state;
 }
 
 function viewControls() {
   get('queue-title').textContent = focusedOrder ? 'Order ' + focusedOrder :
     historyMode ? 'Order history' : 'Today’s deliveries';
-  get('history-toggle').textContent = historyMode ? 'Back to shift' : 'Order history';
-  get('history-toggle').hidden = Boolean(focusedOrder);
+  get('history-toggle').setAttribute('aria-label', historyMode ? 'Back to shift' : 'Order history');
+  get('history-toggle').title = historyMode ? 'Back to shift' : 'Order history';
+  get('history-toggle').setAttribute('aria-pressed', String(historyMode));
+  get('history-toggle').hidden = Boolean(focusedOrder) || queue.hidden;
   get('close-order').hidden = !focusedOrder;
   get('history-controls').hidden = !historyMode || Boolean(focusedOrder);
   get('stages').hidden = Boolean(focusedOrder);
@@ -349,6 +877,7 @@ async function refresh({ clear = false, quiet = false } = {}) {
     viewError = '';
     orderList = [];
     expanded.clear();
+    resetQueueSelection();
     renderBoard();
   }
   viewControls();
@@ -385,7 +914,7 @@ async function refresh({ clear = false, quiet = false } = {}) {
       orderList = list;
       renderBoard();
     }
-    setSync('Up to date · ' + indiaTime.format(lastSync) + ' IST', 'ok');
+    setSync('Live · ' + indiaTime.format(lastSync) + ' IST', 'ok');
   } catch (error) {
     if (version !== requestVersion) return;
     if (error.status === 401) return handleError(error);
@@ -426,6 +955,16 @@ get('close-order').onclick = () => {
   void refresh({ clear: true });
   get('history-toggle').focus();
 };
+// A running Trusted Web Activity can reuse the same page for another alert.
+window.addEventListener('hashchange', () => {
+  const hint = new URLSearchParams(location.hash.slice(1)).get('order');
+  const next = orderIdPattern.test(hint || '') ? hint : '';
+  if (next === focusedOrder) return;
+  focusedOrder = next;
+  if (next) historyMode = false;
+  status.textContent = '';
+  if (!queue.hidden) void refresh({ clear: true });
+});
 window.addEventListener('online', refreshVisibleQueue);
 window.addEventListener('offline', () => {
   if (!queue.hidden) setSync('Offline' +

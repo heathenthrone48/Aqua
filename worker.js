@@ -334,18 +334,22 @@ async function getDispatchUser(request, env) {
 
 const dispatchOrderId = /^[A-Za-z0-9_-]{3,80}$/;
 const dispatchDayPattern = /^\d{4}-\d{2}-\d{2}$/;
-const dispatchColumns = `o.order_id, o.created_at, o.customer_name, o.phone, o.address, o.items_json,
-  o.total_amount, o.delivery_window, o.order_json, d.decision, d.fulfillment_stage`;
+const dispatchColumns = `o.order_id AS order_ref, o.created_at, o.customer_name, o.phone, o.address,
+  o.total_amount, o.delivery_window, o.items_json, o.order_json, d.*`;
 const dispatchJoin = `FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)`;
+const dispatchUndoSeconds = 30;
+const validDispatchIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 200 &&
+  new Set(ids).size === ids.length && ids.every(id => typeof id === "string" && dispatchOrderId.test(id));
 
 function dispatchOrder(row, shiftDay = '') {
   const details = JSON.parse(row.order_json || "{}");
   return {
-    id: row.order_id, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
+    id: row.order_ref, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
     address: row.address, items: JSON.parse(row.items_json || "[]"), total: row.total_amount,
     window: row.delivery_window, latitude: details.latitude, longitude: details.longitude,
     decision: row.decision, stage: row.fulfillment_stage, deliveryDay: row.delivery_day || null,
-    carryover: Boolean(shiftDay && row.delivery_day < shiftDay)
+    carryover: Boolean(shiftDay && row.delivery_day < shiftDay),
+    packed: JSON.parse(row.packed_items || "[]")
   };
 }
 
@@ -435,7 +439,7 @@ async function dispatchApi(request, env, url, ctx) {
                WHEN delivery_window LIKE '%Midday (%' THEN 2
                WHEN delivery_window LIKE '%Afternoon (%' THEN 3
                WHEN delivery_window LIKE '%Evening (%' THEN 4 ELSE 0 END,
-          created_at, order_id
+          created_at, order_ref
         LIMIT 101 OFFSET ?2`).bind(day, offset).all());
     } else {
       ({ results } = await env.DB.prepare(`
@@ -448,6 +452,102 @@ async function dispatchApi(request, env, url, ctx) {
       nextOffset: results.length > 100 ? offset + 100 : null,
       orders: results.slice(0, 100).map(row => dispatchOrder(row, view === "shift" ? day : ""))
     });
+  }
+
+  if (url.pathname === "/api/dispatch/batch-decision" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    const ids = data?.orderIds;
+    const validReasons = ["out_of_stock", "outside_area", "not_reachable", "other"];
+    if (!validDispatchIds(ids) ||
+        !["accepted", "declined"].includes(data?.decision) ||
+        (data.decision === "declined" ? !validReasons.includes(data.reason) : data.reason != null)) {
+      return json({ error: "Invalid orders, decision or decline reason." }, 400);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    // One conditional insert makes the batch all-or-nothing, including when
+    // someone else already moved an order after this operator selected it.
+    const decline = data.decision === "declined";
+    const receipt = decline ? null : crypto.randomUUID();
+    const statement = env.DB.prepare(`
+      WITH eligible AS (
+        SELECT o.order_id FROM json_each(?1) AS chosen
+        JOIN orders AS o ON o.order_id = chosen.value
+        LEFT JOIN dispatch_decisions AS d ON d.order_id = o.order_id
+        WHERE d.order_id IS NULL
+      )
+      INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at${decline ? ", decline_reason" : ", accept_receipt"})
+      SELECT order_id, ?2, ?3, ?4, ?6 FROM eligible
+      WHERE (SELECT COUNT(*) FROM eligible) = ?5`);
+    const args = [JSON.stringify(ids), data.decision, user.google_sub, now, ids.length];
+    args.push(decline ? data.reason : receipt);
+    const result = await statement.bind(...args).run();
+    if (result.meta?.changes !== ids.length) {
+      return json({ error: "An order changed. Nothing was moved; review the refreshed list." }, 409);
+    }
+    return json(receipt ? { updated: ids.length, receipt, undoSeconds: dispatchUndoSeconds } : { updated: ids.length });
+  }
+
+  if (url.pathname === "/api/dispatch/undo-accept" && request.method === "POST") {
+    const { receipt } = await request.json().catch(() => null) || {};
+    if (typeof receipt !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(receipt)) {
+      return json({ error: "Invalid acceptance receipt." }, 400);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    // Inspect the entire receipt in the same statement as the delete. A
+    // batch cannot be undone if any item was packed or any order moved on.
+    const result = await env.DB.prepare(`
+      DELETE FROM dispatch_decisions
+      WHERE accept_receipt = ?1 AND google_sub = ?2
+        AND NOT EXISTS (
+          SELECT 1 FROM dispatch_decisions AS blocked
+          WHERE blocked.accept_receipt = ?1
+            AND (blocked.google_sub <> ?2 OR blocked.decision <> 'accepted'
+              OR blocked.fulfillment_stage IS NOT NULL
+              OR json_array_length(blocked.packed_items) <> 0 OR blocked.decided_at < ?3)
+        )`).bind(receipt, user.google_sub, now - dispatchUndoSeconds).run();
+    const updated = result.meta?.changes || 0;
+    return updated ? json({ updated }) : json({ error: "Undo expired or packing has already started." }, 409);
+  }
+
+  if (url.pathname === "/api/dispatch/pack-item" && request.method === "POST") {
+    const { orderId, itemIndex, packed } = await request.json().catch(() => null) || {};
+    if (typeof orderId !== "string" || !dispatchOrderId.test(orderId) ||
+        !Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= 50 || typeof packed !== "boolean") {
+      return json({ error: "Invalid packing item." }, 400);
+    }
+    const updated = await env.DB.prepare(`
+      UPDATE dispatch_decisions
+      SET packed_items = (
+        SELECT json_group_array(value) FROM (
+          SELECT value FROM json_each(packed_items) WHERE value <> ?2
+          UNION SELECT ?2 WHERE ?3 = 1 ORDER BY value
+        )
+      )
+      WHERE order_id = ?1 AND decision = 'accepted' AND fulfillment_stage IS NULL
+        AND ?2 < (SELECT json_array_length(items_json) FROM orders WHERE order_id = ?1)
+      RETURNING packed_items`).bind(orderId, itemIndex, Number(packed)).first();
+    return updated ? json({ packed: JSON.parse(updated.packed_items) }) :
+      json({ error: "This item is no longer available to pack." }, 409);
+  }
+
+  if (url.pathname === "/api/dispatch/packing-out" && request.method === "POST") {
+    const { orderIds } = await request.json().catch(() => null) || {};
+    if (!validDispatchIds(orderIds)) return json({ error: "Invalid packing group." }, 400);
+    const result = await env.DB.prepare(`
+      WITH eligible AS MATERIALIZED (
+        SELECT d.order_id FROM json_each(?1) AS chosen
+        JOIN dispatch_decisions AS d ON d.order_id = chosen.value
+        JOIN orders AS o ON o.order_id = d.order_id
+        WHERE d.decision = 'accepted' AND d.fulfillment_stage IS NULL
+          AND json_array_length(o.items_json) > 0
+          AND json_array_length(d.packed_items) = json_array_length(o.items_json)
+      )
+      UPDATE dispatch_decisions SET fulfillment_stage = 'out'
+      WHERE order_id IN (SELECT order_id FROM eligible)
+        AND (SELECT COUNT(*) FROM eligible) = ?2
+      `).bind(JSON.stringify(orderIds), orderIds.length).run();
+    return result.meta?.changes === orderIds.length ? json({ updated: orderIds.length }) :
+      json({ error: "Pack every item before moving the orders out for delivery." }, 409);
   }
 
   if (url.pathname === "/api/dispatch/decision" && request.method === "POST") {
