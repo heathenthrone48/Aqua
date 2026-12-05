@@ -362,14 +362,15 @@ function matchesTrackingHash(row, hash) {
 }
 
 const customerTrackingRows = `
-  SELECT o.order_id, o.order_json, d.decision, d.fulfillment_stage
+  SELECT o.order_id, o.order_json, o.created_at, o.delivery_window, o.items_json,
+         o.total_amount, o.address, d.decision, d.fulfillment_stage
   FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
 `;
 
 function customerTrackingStatus(row) {
   const status = row.decision === "declined" ? "declined" :
     row.decision === "accepted" ? (row.fulfillment_stage || "packing") : "received";
-  return { orderId: row.order_id, status };
+  return { orderId: row.order_id, status, createdAt: row.created_at, deliveryWindow: row.delivery_window };
 }
 
 function accountOwnsOrder(row, user) {
@@ -401,7 +402,12 @@ async function trackOrder(request, env) {
     if (!user) return json({ error: "Sign in to track this order." }, 401);
     if (!accountOwnsOrder(row, user)) return notFound();
   }
-  return json(customerTrackingStatus(row));
+  let items = [];
+  try {
+    const savedItems = JSON.parse(row.items_json);
+    if (Array.isArray(savedItems)) items = savedItems.map(({ name, quantity }) => ({ name, quantity }));
+  } catch {}
+  return json({ ...customerTrackingStatus(row), items, total: row.total_amount, address: row.address });
 }
 
 async function dispatchApi(request, env, url, ctx) {
