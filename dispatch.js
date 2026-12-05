@@ -30,9 +30,7 @@ let viewError = '';
 const expanded = new Set();
 const pendingOrders = new Set();
 
-const markedOrders = new Set();
 const openGroups = new Set();
-let selectMode = false;
 let expandEverything = false;
 let sheetRequest = null;
 let recentAcceptance = null;
@@ -44,7 +42,7 @@ let mutationVersion = 0;
 
 function showStage(stage) {
   const changed = selectedStage !== stage;
-  if (changed) resetQueueSelection();
+  if (changed) resetGroupExpansion();
   selectedStage = stage;
   renderBoard();
   if (changed && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -147,7 +145,7 @@ function showLogin(message) {
   packingPending.clear();
   pendingOrders.clear();
   expanded.clear();
-  resetQueueSelection();
+  resetGroupExpansion();
   clearRecentAcceptance();
   document.body.classList.remove('packing-view');
   if (get('decision-sheet').open) get('decision-sheet').close();
@@ -342,10 +340,8 @@ async function updateOrder(endpoint, payload) {
   }
 }
 
-function resetQueueSelection() {
-  markedOrders.clear();
+function resetGroupExpansion() {
   openGroups.clear();
-  selectMode = false;
   expandEverything = false;
 }
 
@@ -407,12 +403,8 @@ function appendDeliverySlots(container, rows) {
   }
 }
 
-let activeNew = [];
 
 function renderQueueTools(visible) {
-  activeNew = visible;
-  const valid = new Set(visible.map(order => order.id));
-  for (const id of markedOrders) if (!valid.has(id)) markedOrders.delete(id);
   get('queue-tools').hidden = !visible.length;
   const compactShift = !focusedOrder && !historyMode && !queue.hidden;
   document.body.classList.toggle('compact-shift', compactShift);
@@ -428,34 +420,6 @@ function renderQueueTools(visible) {
     const when = (sameDate ? 'Due ' : 'Oldest due ') + readableDate(oldest.deliveryDay);
     banner.textContent = count + ' overdue · ' + when;
   }
-  updateBulkBar();
-}
-
-function updateBulkBar() {
-  const count = markedOrders.size;
-  const eligible = activeNew.length;
-  get('bulk-bar').hidden = !eligible;
-  document.body.classList.toggle('has-bulk', Boolean(eligible));
-  const select = get('select-mode');
-  select.textContent = selectMode ? 'Clear' : 'Select';
-  select.setAttribute('aria-pressed', String(selectMode));
-  get('bulk-decline').hidden = !count;
-  get('bulk-accept').disabled = Boolean(pendingOrders.size || (!count && (selectMode || eligible > 200)));
-  get('bulk-accept').textContent = count ? 'Accept ' + labelForOrders(count) :
-    eligible > 200 ? 'Select up to 200' : 'Accept all ' + labelForOrders(eligible);
-}
-
-function markGroup(rows, control) {
-  const checked = control.checked;
-  selectMode = true;
-  if (checked && markedOrders.size + rows.filter(row => !markedOrders.has(row.id)).length > 200) {
-    status.textContent = 'Select at most 200 orders at once.';
-  } else {
-    for (const row of rows) checked ? markedOrders.add(row.id) : markedOrders.delete(row.id);
-  }
-  control.checked = rows.every(row => markedOrders.has(row.id));
-  control.indeterminate = !control.checked && rows.some(row => markedOrders.has(row.id));
-  updateBulkBar();
 }
 
 function groupingKey(order) {
@@ -484,23 +448,19 @@ function groupedCard(rows, compact) {
   const card = element('article', '', 'group-card' + (compact ? ' compact-card' : '') + (late.length ? ' overdue-card' : ''));
   card.dataset.order = first.id;
   const heading = element('div', '', 'group-heading');
-  const checkbox = element('input');
-  checkbox.type = 'checkbox';
-  checkbox.dataset.focus = 'select';
-  checkbox.setAttribute('aria-label', 'Select ' + labelForOrders(rows.length) + ' for ' + displayName(first));
-  checkbox.checked = rows.every(row => markedOrders.has(row.id));
-  checkbox.indeterminate = !checkbox.checked && rows.some(row => markedOrders.has(row.id));
-  checkbox.disabled = pending;
-  checkbox.onchange = () => markGroup(rows, checkbox);
   const person = element('div', '', 'group-person');
   const area = compact ? shortArea(first.address) : '';
   person.append(element('h3', displayName(first)), element('p', [area, labelForOrders(rows.length)].filter(Boolean).join(' · '), 'muted'));
-  heading.append(checkbox, person);
+  heading.append(person);
   const open = () => {
     if (openGroups.has(first.id)) openGroups.delete(first.id);
     else openGroups.add(first.id);
     renderBoard();
   };
+  const accept = queueButton('', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
+  accept.dataset.focus = 'quick-accept';
+  accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
+  accept.disabled = pending || rows.length > 200;
   const tapTarget = compact ? card : heading;
   if (!expandEverything) {
     tapTarget.classList.add('order-expand-target');
@@ -516,9 +476,6 @@ function groupedCard(rows, compact) {
     disclosure.dataset.focus = 'disclosure';
     disclosure.setAttribute('aria-label', 'Expand ' + displayName(first));
     disclosure.setAttribute('aria-expanded', 'false');
-    const accept = queueButton('', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
-    accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
-    accept.disabled = pending;
     heading.append(summary, disclosure, accept);
     const schedule = element('div', '', 'order-badges compact-schedule');
     appendDeliverySlots(schedule, rows);
@@ -542,6 +499,7 @@ function groupedCard(rows, compact) {
     collapse.setAttribute('aria-expanded', 'true');
     heading.append(collapse);
   }
+  heading.append(accept);
   card.append(heading);
   const badges = element('div', '', 'order-badges');
   if (late.length) {
@@ -573,11 +531,9 @@ function groupedCard(rows, compact) {
   card.append(total);
   if (first.address) card.append(element('p', first.address, 'group-address muted'));
   const actions = element('div', '', 'actions order-actions');
-  const accept = queueButton('✓  Accept and pack' + (rows.length === 2 ? ' both' : rows.length > 2 ? ' ' + rows.length : ''),
-    'primary', () => showDecisionSheet(rows, 'accepted'));
   const decline = queueButton('Decline…', 'decline', () => showDecisionSheet(rows, 'declined'));
-  accept.disabled = decline.disabled = pending || rows.length > 200;
-  actions.append(accept, decline);
+  decline.disabled = pending || rows.length > 200;
+  actions.append(decline);
   card.append(actions);
   return card;
 }
@@ -616,7 +572,6 @@ async function submitBatch(event) {
   const version = sessionVersion;
   get('decision-sheet').close();
   for (const id of ids) pendingOrders.add(id);
-  updateBulkBar();
   renderBoard();
   status.textContent = 'Saving ' + labelForOrders(ids.length) + '…';
   try {
@@ -627,10 +582,8 @@ async function submitBatch(event) {
       if (acceptedIds.has(order.id)) order.decision = request.decision;
     }
     for (const id of ids) {
-      markedOrders.delete(id);
       pendingOrders.delete(id);
     }
-    if (!markedOrders.size) selectMode = false;
     const goToPacking = request.decision === 'accepted' && !historyMode && !focusedOrder &&
       lastView === view && selectedStage === stage;
     if (request.decision === 'declined') {
@@ -863,10 +816,6 @@ async function sendPackedGroup(rows) {
 }
 
 get('expand-all').onclick = () => { expandEverything = !expandEverything; openGroups.clear(); renderBoard(); };
-get('select-mode').onclick = () => { selectMode = !selectMode; markedOrders.clear(); renderBoard(); };
-const selectedOrders = () => activeNew.filter(row => markedOrders.has(row.id));
-get('bulk-decline').onclick = () => showDecisionSheet(selectedOrders(), 'declined');
-get('bulk-accept').onclick = () => showDecisionSheet(selectMode ? selectedOrders() : activeNew, 'accepted');
 get('sheet-cancel').onclick = () => get('decision-sheet').close();
 get('decision-sheet').addEventListener('close', () => { sheetRequest = null; });
 get('decision-form').onsubmit = submitBatch;
@@ -931,7 +880,7 @@ async function refresh({ clear = false, quiet = false } = {}) {
     viewError = '';
     orderList = [];
     expanded.clear();
-    resetQueueSelection();
+    resetGroupExpansion();
     renderBoard();
   }
   viewControls();
