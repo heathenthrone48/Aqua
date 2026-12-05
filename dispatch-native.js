@@ -18,8 +18,6 @@
   const board = document.getElementById('dispatch');
   const settings = document.getElementById('dispatch-alerts-settings');
   const feedback = document.getElementById('dispatch-alerts-status');
-  const result = document.getElementById('dispatch-alerts-result');
-  const test = document.getElementById('dispatch-alerts-test');
   captureDeviceHint();
   let revision = 0;
   async function send(path) {
@@ -34,9 +32,7 @@
 
   async function sync() {
     const current = ++revision;
-    test.hidden = true;
     feedback.textContent = '';
-    result.textContent = '';
     settings.hidden = deviceToken === null;
     if (deviceToken !== null) document.getElementById('install').hidden = true;
     if (board.hidden || deviceToken === null) return;
@@ -52,26 +48,11 @@
       await send('native-device');
       if (current !== revision) return;
       feedback.textContent = 'Alerts on for this device.';
-      test.hidden = false;
     } catch (error) {
       if (current === revision) feedback.textContent = 'Alerts not connected. ' + (error.message || 'Reopen the app to retry.');
     }
   }
 
-  test.addEventListener('click', async () => {
-    const current = revision;
-    if (board.hidden || test.hidden) return;
-    test.disabled = true;
-    result.textContent = 'Sending an Android test alert…';
-    try {
-      await send('native-test');
-      if (current === revision) result.textContent = 'Google accepted the test. Check your Android notification tray.';
-    } catch (error) {
-      if (current === revision) result.textContent = error.message || 'Could not send the Android test.';
-    } finally {
-      setTimeout(() => { test.disabled = false; }, 20_000);
-    }
-  });
   window.addEventListener('hashchange', () => {
     const previous = deviceToken;
     captureDeviceHint();
