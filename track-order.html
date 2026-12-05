@@ -9,64 +9,85 @@
   <link rel="icon" href="/images/favicon.png">
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; background: #eff7fa; color: #17364a; font: 16px/1.5 system-ui, sans-serif; }
-    main { max-width: 33rem; margin: auto; padding: 2rem 1rem; }
-    header { display: flex; align-items: center; gap: .65rem; margin-bottom: 1.4rem; }
-    header img { border-radius: .6rem; }
-    a { color: #175c78; }
-    header a { margin-left: auto; }
-    section { padding: clamp(1.2rem, 5vw, 2rem); background: white; border-radius: 1.25rem; box-shadow: 0 8px 26px #17364a0d; }
-    .tracking-hero { text-align: center; }
-    .tracking-orb { position: relative; isolation: isolate; display: grid; place-items: center; margin: 1.55rem auto 1.45rem; width: 5.5rem; height: 5.5rem; border-radius: 50%; color: #fff; background: #126653; box-shadow: 0 0 0 .45rem #d3eee5; font-size: 2rem; }
-    .tracking-orb[hidden] { display: none; }
-    .tracking-orb::after { content: ''; position: absolute; inset: -.6rem; border: 2px solid #65af99; border-radius: inherit; }
-    .tracking-orb[data-stage="declined"] { background: #8c4231; box-shadow: 0 0 0 .45rem #f5e1db; }
-    .tracking-orb[data-stage="declined"]::after { border-color: #b87564; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #f0f7fd; color: #142e4c; font: 16px/1.45 system-ui, sans-serif; }
+    header, footer { background: white; }
+    .track-header, main, .track-actions { width: min(100%, 34rem); margin: auto; padding: 1rem; }
+    .track-header { display: flex; align-items: center; gap: .75rem; }
+    .back { display: grid; place-items: center; width: 3rem; height: 3rem; border: 1px solid #dae4ed; border-radius: .85rem; color: inherit; text-decoration: none; font-size: 1.7rem; }
+    h1 { font-size: 1.3rem; margin: 0; line-height: 1.15; }
+    p { margin: 0; }
+    #reference { color: #566a80; font-size: .79rem; letter-spacing: .04em; }
+    main { padding-bottom: 7rem; display: grid; gap: 1rem; }
+    .tracking-hero, .track-panel { border-radius: 1.45rem; padding: 1.15rem; }
+    .tracking-hero { color: white; background: linear-gradient(140deg, #0871e1, #0d50ad); }
+    #tracking-badge { display: inline-flex; gap: .45rem; align-items: center; background: #ffffff29; padding: .3rem .7rem; border-radius: 3rem; font-size: .7rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+    #tracking-badge::before { content: ''; width: .48rem; height: .48rem; border-radius: 50%; background: #81e9ae; }
+    #status { font-size: clamp(1.45rem, 6vw, 2rem); font-weight: 850; margin-top: .55rem; line-height: 1.2; }
+    #tracking-window { color: #e2efff; margin-top: .3rem; }
+    .route { display: block; width: 100%; margin-top: 1.25rem; }
+    .track-panel { background: #fff; border: 1px solid #dfeaf3; box-shadow: 0 5px 18px #204a7910; }
+    #progress { list-style: none; margin: 0; padding: 1.2rem; }
+    #progress li { position: relative; padding: 0 0 1.1rem 2.55rem; color: #52677e; }
+    #progress li:last-child { padding-bottom: 0; }
+    #progress li:not(:last-child)::after { content: ''; position: absolute; width: 2px; left: .76rem; top: 1.35rem; bottom: -.15rem; background: #d3e1ef; }
+    #progress li.complete::after { background: #25836b; }
+    #progress li::before { content: ''; position: absolute; left: 0; top: .05rem; width: 1.5rem; height: 1.5rem; border: 2px solid #d3e1ef; border-radius: 50%; box-sizing: border-box; }
+    #progress li.complete::before { content: '✓'; display: grid; place-items: center; background: #237c66; border-color: #237c66; color: #fff; }
+    #progress li[aria-current="step"]::before { background: #fff; border: .48rem solid #086bd5; box-shadow: 0 0 0 .28rem #e2f0fb; }
+    #progress strong { color: #142e4c; }
+    #progress li[aria-current="step"] strong::after { content: 'Now'; background: #e2f0fb; color: #17588c; font-size: .68rem; border-radius: .3rem; margin-left: .4rem; padding: .12rem .32rem; }
+    #progress p, #sync { font-size: .85rem; }
+    .order-receipt { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .75rem; }
+    .order-receipt ul { list-style: none; padding: 0; margin: 0; font-weight: 700; }
+    .track-address { grid-column: 1 / -1; border-top: 1px solid #e8eff5; padding-top: .65rem; overflow-wrap: anywhere; }
+    .track-address strong { display: block; font-size: .7rem; letter-spacing: .08em; color: #536982; text-transform: uppercase; }
+    footer { position: fixed; inset: auto 0 0; border-top: 1px solid #dce8f1; }
+    .track-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+    .track-actions a { display: grid; place-items: center; min-height: 46px; text-decoration: none; font-weight: 750; border-radius: .8rem; background: #096fdd; color: white; }
+    .track-actions a + a { background: #e5f4ec; border: 1px solid #cfe7d9; color: #17543c; }
     @media (prefers-reduced-motion: no-preference) {
-      .tracking-orb.active::after { animation: tracking-pulse 2.4s ease-out infinite; }
+      #progress li[aria-current="step"]:not([data-stage="done"])::before { animation: pulse 2.3s ease-out infinite; }
     }
-    @keyframes tracking-pulse { from { opacity: .8; transform: scale(.97); } to { opacity: 0; transform: scale(1.25); } }
-    #status { font-size: 1.1rem; font-weight: 700; }
-    h1 { margin: 0 0 .4rem; font-size: clamp(1.55rem, 5vw, 2rem); }
-    p { margin: .5rem 0; }
-    #reference, footer, #sync { color: #506572; }
-    ol { list-style: none; padding: 0; margin: 1.25rem 0; }
-    li { display: flex; align-items: center; gap: .7rem; min-height: 3rem; padding: .5rem .7rem; color: #506572; }
-    li + li { border-top: 1px solid #e8eff2; }
-    li::before { content: ''; width: .8rem; height: .8rem; border: 2px solid #8da3ad; border-radius: 50%; }
-    li.complete::before { background: #087658; border-color: #087658; }
-    li[aria-current="step"] { color: #17364a; font-weight: 700; background: #e7f5ef; border-radius: .6rem; }
-    li[aria-current="step"]::before { border-color: #087658; }
-    #sync { font-size: .88rem; }
-    footer { margin-top: 1.2rem; font-size: .9rem; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 .45rem #e2f0fb; } }
   </style>
 </head>
 <body>
+  <header><div class="track-header">
+    <a class="back" href="/" aria-label="Back to shop">‹</a>
+    <div><h1>Track order</h1><p id="reference" hidden></p></div>
+  </div></header>
   <main>
-    <header>
-      <img src="/images/favicon.png" alt="" width="40" height="40">
-      <strong>NeerBeku</strong>
-      <a href="/">Shop</a>
-    </header>
-    <section aria-labelledby="heading">
-      <div class="tracking-hero">
-        <h1 id="heading">Track your order</h1>
-        <div class="tracking-orb" id="tracking-orb" aria-hidden="true" hidden></div>
-        <p id="status" role="status">Finding your order…</p>
-        <p id="reference" hidden></p>
-      </div>
-      <ol id="progress" aria-label="Order progress" hidden>
-        <li data-stage="received">Order received</li>
-        <li data-stage="packing">Preparing your order</li>
-        <li data-stage="out">Out for delivery</li>
-        <li data-stage="done">Delivered</li>
-      </ol>
-      <p id="sync"></p>
-      <div id="tracking-sign-in" hidden></div>
+    <section class="tracking-hero" aria-label="Delivery status">
+      <span id="tracking-badge" hidden></span>
+      <p id="status" role="status">Finding your order…</p>
+      <p id="tracking-window" hidden></p>
+      <svg class="route" id="tracking-route" viewBox="0 0 320 88" aria-hidden="true" hidden>
+        <path d="M25 67C88 67 106 26 160 30" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/>
+        <path d="M160 30C205 35 254 62 291 28" fill="none" stroke="#acd4ff" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 8"/>
+        <circle cx="25" cy="67" r="7" fill="#0871e1" stroke="white" stroke-width="4"/>
+        <circle cx="160" cy="30" r="15" fill="white"/>
+        <path d="M151 25h10v9h-10zm10 3h4l3 3v3h-7" fill="none" stroke="#0871e1" stroke-width="1.5"/>
+        <circle cx="154" cy="35" r="2" fill="#0871e1"/><circle cx="165" cy="35" r="2" fill="#0871e1"/>
+        <path d="M291 13a10 10 0 0 0-10 10c0 8 10 16 10 16s10-8 10-16a10 10 0 0 0-10-10zm0 6a4 4 0 1 1 0 8 4 4 0 0 1 0-8z" fill="#80e9a6"/>
+        <g fill="#e1efff" font-size="12" font-family="system-ui,sans-serif"><text x="0" y="88">NeerBeku</text><text x="281" y="88">You</text></g>
+      </svg>
     </section>
-    <footer>Need help? Call <a href="tel:+916364636093">+91 63646 36093</a>.</footer>
+    <ol class="track-panel" id="progress" aria-label="Order progress" hidden>
+      <li data-stage="received"><strong>Order placed</strong><p>We received your order</p></li>
+      <li data-stage="packing"><strong>Packed</strong><p>Your order is ready to go</p></li>
+      <li data-stage="out"><strong>Out for delivery</strong><p>Our delivery partner is on the way</p></li>
+      <li data-stage="done"><strong>Delivered</strong><p>Handed over at your doorstep</p></li>
+    </ol>
+    <section class="track-panel order-receipt" id="tracking-receipt" aria-label="Order details" hidden>
+      <ul id="tracking-items"></ul><strong id="tracking-total"></strong>
+      <div class="track-address" id="tracking-address-wrap" hidden><strong>Delivering to</strong><p id="tracking-address"></p></div>
+    </section>
+    <p id="sync"></p>
+    <div id="tracking-sign-in" hidden></div>
   </main>
-  <script src="/order-tracking.js?v=2"></script>
+  <footer><div class="track-actions"><a href="tel:+916364636093">Call store</a><a href="https://wa.me/916364636093" target="_blank" rel="noopener noreferrer">WhatsApp</a></div></footer>
+  <script src="/order-tracking.js?v=3"></script>
   <script>
     'use strict';
     const params = new URLSearchParams(location.hash.slice(1));
@@ -102,9 +123,25 @@
     const reference = document.getElementById('reference');
     const progress = document.getElementById('progress');
     const sync = document.getElementById('sync');
-    const orb = document.getElementById('tracking-orb');
-    const icons = { received: '◷', packing: '▣', out: '➜', done: '✓', declined: '!' };
+    const badge = document.getElementById('tracking-badge');
+    const route = document.getElementById('tracking-route');
+    const windowLabel = document.getElementById('tracking-window');
+    const receipt = document.getElementById('tracking-receipt');
     const steps = Array.from(progress.children);
+    const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+
+    function renderReceipt(order) {
+      const items = (order.items || []).map(item => {
+        const line = document.createElement('li');
+        line.textContent = item.quantity + ' × ' + item.name;
+        return line;
+      });
+      document.getElementById('tracking-items').replaceChildren(...items);
+      document.getElementById('tracking-total').textContent = Number.isFinite(order.total) ? currency.format(order.total) : '';
+      document.getElementById('tracking-address').textContent = order.address || '';
+      document.getElementById('tracking-address-wrap').hidden = !order.address;
+      receipt.hidden = !items.length && !order.address;
+    }
     const messages = {
       received: 'We’ve received your order.',
       packing: 'The store is preparing your order.',
@@ -144,14 +181,14 @@
           const latest = await fetch('/api/orders/tracking-account', { cache: 'no-store' });
           if (!latest.ok) throw new Error('Tracking unavailable');
           showSignIn((await latest.json()).clientId);
-          reference.hidden = progress.hidden = orb.hidden = true;
+          reference.hidden = progress.hidden = badge.hidden = route.hidden = windowLabel.hidden = receipt.hidden = true;
           sync.textContent = '';
           stopped = true;
           return;
         }
         if (response.status === 404) {
           status.textContent = 'This tracking link is unavailable.';
-          reference.hidden = progress.hidden = orb.hidden = true;
+          reference.hidden = progress.hidden = badge.hidden = route.hidden = windowLabel.hidden = receipt.hidden = true;
           sync.textContent = '';
           stopped = true;
           return;
@@ -160,17 +197,22 @@
         const order = await response.json();
         if (!Object.hasOwn(messages, order.status)) throw new Error('Unknown order status');
 
-        reference.textContent = 'Order ' + order.orderId;
+        reference.textContent = order.orderId;
         reference.hidden = false;
-        const message = messages[order.status];
-        if (status.textContent !== message) status.textContent = message;
-        orb.hidden = false;
-        orb.dataset.stage = order.status;
-        orb.textContent = icons[order.status];
-        orb.classList.toggle('active', order.status !== 'done' && order.status !== 'declined');
-        if (token) window.neerbekuTracking?.recordStatus({ orderId, token }, order.status);
-        else window.neerbekuTracking?.accountFinishedAt(order);
+        const schedule = window.neerbekuTracking.schedule(order);
+        const title = order.status === 'declined' ? messages.declined : schedule.title;
+        if (status.textContent !== title) status.textContent = title;
         const current = steps.findIndex(step => step.dataset.stage === order.status);
+        badge.textContent = order.status === 'packing' ? 'Preparing' : steps[current]?.querySelector('strong').textContent || 'Declined';
+        badge.hidden = false;
+        windowLabel.textContent = schedule.detail;
+        windowLabel.hidden = !schedule.detail || order.status === 'declined' || order.status === 'done';
+        route.hidden = order.status !== 'out';
+        renderReceipt(order);
+        if (token) window.neerbekuTracking.recordStatus({ orderId, token }, order.status, order.deliveryWindow, order.createdAt);
+        else window.neerbekuTracking.accountFinishedAt(order);
+        steps[1].querySelector('strong').textContent = order.status === 'packing' ? 'Preparing your order' : 'Packed';
+        steps[1].querySelector('p').textContent = order.status === 'packing' ? 'The store is packing your items' : 'Your order is ready to go';
         progress.hidden = current < 0;
         steps.forEach((step, index) => {
           step.classList.toggle('complete', index < current);
@@ -178,7 +220,7 @@
           else step.removeAttribute('aria-current');
         });
         stopped = order.status === 'done' || order.status === 'declined';
-        sync.textContent = stopped ? '' : 'Updates automatically while this page is open.';
+        sync.textContent = '';
       } catch {
         sync.textContent = 'Couldn’t refresh the status. Retrying shortly.';
         if (reference.hidden) status.textContent = 'Order tracking is temporarily unavailable.';
