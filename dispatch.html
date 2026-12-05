@@ -11,15 +11,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/dispatch.css?v=compact-only-4">
-  <script src="/dispatch.js?v=compact-only-4" defer></script>
-  <script src="/dispatch-native.js?v=compact-only-4" defer></script>
+  <link rel="stylesheet" href="/dispatch.css?v=spaced-cards-1">
+  <script src="/dispatch.js?v=spaced-cards-1" defer></script>
+  <script src="/dispatch-native.js?v=spaced-cards-1" defer></script>
 </head>
 <body>
   <header>
     <img src="/images/favicon.png" alt="" width="44" height="44">
-    <div><span>NeerBeku</span><h1>Dispatch</h1></div>
-    <span id="compact-sync" class="muted" hidden></span>
+    <div class="dispatch-brand"><span class="dispatch-name">NeerBeku</span><h1>Dispatch</h1>
+      <span id="compact-sync" class="muted" hidden></span>
+    </div>
     <button id="history-toggle" class="icon-btn" type="button" aria-label="Order history" title="Order history" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 1 3 6.7M3 12V6m0 6h6m3-5v5l3 2"/></svg></button>
     <details id="staff-settings" hidden>
       <summary class="icon-btn" aria-label="Staff settings" title="Staff settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.5 2 .9 2.3-1.2 2 3.5-1.9 1.8v2.8l1.9 1.8-2 3.5-2.3-1.2-2 .9L14 21h-4l-.6-2.6-2-.9-2.3 1.2-2-3.5L5 13.4v-2.8L3.1 8.8l2-3.5 2.3 1.2 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="display-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3-7-2 2M7 17l-2 2M5 5l2 2m10 10 2 2"/></svg></summary>
@@ -57,11 +58,9 @@
         <span id="packing-feedback-text" role="status"></span>
         <button id="packing-undo" type="button" class="undo-link" hidden>Undo</button>
       </div>
-      <div class="queue-lane">
       <div id="queue-tools" class="queue-tools" hidden>
+        <h2 id="queue-review-count"></h2>
         <button id="expand-all" type="button">Expand all</button>
-      </div>
-      <p id="overdue-banner" class="overdue-banner" hidden></p>
       </div>
       <div id="orders" aria-busy="false"></div>
     </section>
