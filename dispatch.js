@@ -489,11 +489,11 @@ function groupedCard(rows, compact) {
     const summary = element('div', '', 'compact-total');
     summary.append(element('strong', intPrice.format(totalFor(rows))), element('span', /^ASAP/.test(first.window) ? 'ASAP' :
       late.length ? 'Overdue' : 'Scheduled'));
-    const disclosure = queueButton('⌄', 'compact-disclosure', open);
+    const disclosure = queueButton('', 'compact-disclosure', open);
     disclosure.dataset.focus = 'disclosure';
     disclosure.setAttribute('aria-label', 'Expand ' + displayName(first));
     disclosure.setAttribute('aria-expanded', 'false');
-    const accept = queueButton('✓', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
+    const accept = queueButton('', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
     accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
     accept.disabled = pending;
     heading.append(summary, disclosure, accept);
@@ -511,7 +511,7 @@ function groupedCard(rows, compact) {
     heading.append(map);
   }
   if (!expandEverything) {
-    const collapse = queueButton('⌃', 'compact-disclosure', open);
+    const collapse = queueButton('', 'compact-disclosure', open);
     collapse.dataset.focus = 'disclosure';
     collapse.setAttribute('aria-label', 'Collapse ' + displayName(first));
     collapse.setAttribute('aria-expanded', 'true');
