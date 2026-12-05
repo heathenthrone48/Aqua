@@ -252,15 +252,11 @@ function orderCard(order) {
   card.dataset.order = order.id;
   const stage = orderStage(order);
   const meta = element('div', '', 'order-top muted');
-  const window = (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
-    .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$/, '').replace(/ \(IST\)$/, '')
-    .replace(/^ASAP - Within 1-2 Hours$/, 'ASAP · within 1–2 hours');
-  meta.append(element('strong', window || 'Delivery time not set', 'delivery-window'),
+  meta.classList.add('order-schedule');
+  meta.append(element('strong', deliveryLabel(order), 'delivery-window'),
     element('span', stageNames[stage], 'badge stage-badge'));
+  if (order.carryover) meta.append(element('span', 'Overdue', 'warning-pill'));
   card.append(meta);
-  if (order.carryover) card.append(element('p', 'Carryover · due ' + readableDate(order.deliveryDay), 'carryover'));
-  else if (focusedOrder || historyMode) card.append(element('p', order.window ? 'Delivery: ' + order.window :
-    'Placed at ' + indiaTime.format(order.createdAt * 1000) + ' IST', 'muted'));
 
   const itemList = element('ul', '', 'order-items');
   for (const item of order.items) itemList.append(element('li', item.quantity + ' × ' + item.name));
@@ -391,6 +387,26 @@ const totalFor = rows => rows.reduce((acc, order) => acc + order.total, 0);
 const formatWindow = order => (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
   .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$/, '').replace(/ \(IST\)$/, '')
   .replace('ASAP - Within 1-2 Hours', 'ASAP · 1–2 hours');
+function deliveryLabel(order, currentDay = today()) {
+  const window = order.window || '';
+  const explicitDay = /^(\d{4}-\d{2}-\d{2}) - /.exec(window)?.[1] ||
+    / - (\d{4}-\d{2}-\d{2}) \(IST\)$/.exec(window)?.[1];
+  const placedDay = Number.isFinite(order.createdAt)
+    ? new Date(order.createdAt * 1000 + 19_800_000).toISOString().slice(0, 10) : '';
+  const deliveryDay = order.deliveryDay || explicitDay || placedDay;
+  const difference = dayNumber(deliveryDay) - dayNumber(currentDay);
+  const date = difference === 0 ? 'Today' : difference === 1 ? 'Tomorrow' :
+    Number.isFinite(difference) ? readableDate(deliveryDay) : '';
+  return [date, formatWindow(order) || 'Delivery time not set'].filter(Boolean).join(' · ');
+}
+
+function appendDeliverySlots(container, rows) {
+  const currentDay = today();
+  for (const label of new Set(rows.map(order => deliveryLabel(order, currentDay)))) {
+    container.append(element('span', label, 'slot-pill'));
+  }
+}
+
 let activeNew = [];
 
 function renderQueueTools(visible) {
@@ -477,7 +493,7 @@ function groupedCard(rows, compact) {
   checkbox.disabled = pending;
   checkbox.onchange = () => markGroup(rows, checkbox);
   const person = element('div', '', 'group-person');
-  const area = shortArea(first.address);
+  const area = compact ? shortArea(first.address) : '';
   person.append(element('h3', displayName(first)), element('p', [area, labelForOrders(rows.length)].filter(Boolean).join(' · '), 'muted'));
   heading.append(checkbox, person);
   const open = () => {
@@ -485,6 +501,13 @@ function groupedCard(rows, compact) {
     else openGroups.add(first.id);
     renderBoard();
   };
+  const tapTarget = compact ? card : heading;
+  if (!expandEverything) {
+    tapTarget.classList.add('order-expand-target');
+    tapTarget.onclick = event => {
+      if (!event.target.closest('button, input, a, label, summary')) open();
+    };
+  }
   if (compact) {
     const summary = element('div', '', 'compact-total');
     summary.append(element('strong', intPrice.format(totalFor(rows))), element('span', /^ASAP/.test(first.window) ? 'ASAP' :
@@ -497,7 +520,9 @@ function groupedCard(rows, compact) {
     accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
     accept.disabled = pending;
     heading.append(summary, disclosure, accept);
-    card.append(heading);
+    const schedule = element('div', '', 'order-badges compact-schedule');
+    appendDeliverySlots(schedule, rows);
+    card.append(heading, schedule);
     return card;
   }
   const phone = (first.phone || '').replace(/[^0-9+]/g, '');
@@ -523,7 +548,7 @@ function groupedCard(rows, compact) {
     const days = Math.max(...late.map(daysPast));
     badges.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
   }
-  for (const window of new Set(rows.map(formatWindow).filter(Boolean))) badges.append(element('span', window, 'slot-pill'));
+  appendDeliverySlots(badges, rows);
   card.append(badges);
   const lines = element('div', '', 'group-lines');
   for (const order of rows) {
@@ -546,16 +571,7 @@ function groupedCard(rows, compact) {
   const total = element('div', '', 'group-total');
   total.append(element('span', unitsText || labelForOrders(rows.length), 'muted'), element('strong', price.format(totalFor(rows))));
   card.append(total);
-  const address = element('details', '', 'group-address');
-  address.open = expanded.has(first.id);
-  address.ontoggle = () => {
-    if (!address.isConnected) return;
-    if (address.open) expanded.add(first.id); else expanded.delete(first.id);
-  };
-  const summary = element('summary', first.address || 'Delivery address');
-  summary.dataset.focus = 'details';
-  address.append(summary, element('p', first.address));
-  card.append(address);
+  if (first.address) card.append(element('p', first.address, 'group-address muted'));
   const actions = element('div', '', 'actions order-actions');
   const accept = queueButton('✓  Accept and pack' + (rows.length === 2 ? ' both' : rows.length > 2 ? ' ' + rows.length : ''),
     'primary', () => showDecisionSheet(rows, 'accepted'));
@@ -711,7 +727,9 @@ function packingCard(rows) {
     map.rel = 'noopener';
     top.append(map);
   }
-  body.append(top);
+  const schedule = element('div', '', 'order-badges');
+  appendDeliverySlots(schedule, rows);
+  body.append(top, schedule);
   const counts = element('div', '', 'pack-counts');
   if (late.length) {
     const days = Math.max(...late.map(daysPast));
