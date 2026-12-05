@@ -450,6 +450,40 @@ async function dispatchApi(request, env, url, ctx) {
     });
   }
 
+  if (url.pathname === "/api/dispatch/batch-decision" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    const ids = data?.orderIds;
+    const validReasons = ["out_of_stock", "outside_area", "not_reachable", "other"];
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 ||
+        new Set(ids).size !== ids.length ||
+        ids.some(id => typeof id !== "string" || !dispatchOrderId.test(id)) ||
+        !["accepted", "declined"].includes(data?.decision) ||
+        (data.decision === "declined" ? !validReasons.includes(data.reason) : data.reason != null)) {
+      return json({ error: "Invalid orders, decision or decline reason." }, 400);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    // One conditional insert makes the batch all-or-nothing, including when
+    // someone else already moved an order after this operator selected it.
+    const decline = data.decision === "declined";
+    const statement = env.DB.prepare(`
+      WITH eligible AS (
+        SELECT o.order_id FROM json_each(?1) AS chosen
+        JOIN orders AS o ON o.order_id = chosen.value
+        LEFT JOIN dispatch_decisions AS d ON d.order_id = o.order_id
+        WHERE d.order_id IS NULL
+      )
+      INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at${decline ? ", decline_reason" : ""})
+      SELECT order_id, ?2, ?3, ?4${decline ? ", ?6" : ""} FROM eligible
+      WHERE (SELECT COUNT(*) FROM eligible) = ?5`);
+    const args = [JSON.stringify(ids), data.decision, user.google_sub, now, ids.length];
+    if (decline) args.push(data.reason);
+    const result = await statement.bind(...args).run();
+    if (result.meta?.changes !== ids.length) {
+      return json({ error: "An order changed. Nothing was moved; review the refreshed list." }, 409);
+    }
+    return json({ updated: ids.length });
+  }
+
   if (url.pathname === "/api/dispatch/decision" && request.method === "POST") {
     const data = await request.json().catch(() => null);
     if (typeof data?.orderId !== "string" || !/^[A-Za-z0-9_-]{3,80}$/.test(data.orderId) ||

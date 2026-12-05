@@ -20,7 +20,8 @@ const thisShift = '2026-12-04T18:45:00Z'; // 00:15 IST today
 try {
   const db = await runtime.getD1Database('DB');
   for (const file of ['google-auth-schema.sql', 'migrations/0005_orders.sql',
-    'migrations/0006_dispatch_decisions.sql', 'migrations/0007_dispatch_fulfillment.sql']) {
+    'migrations/0006_dispatch_decisions.sql', 'migrations/0007_dispatch_fulfillment.sql',
+    'migrations/0010_dispatch_decline_reason.sql']) {
     for (const stmt of (await readFile(file, 'utf8')).split(';').map(s => s.trim()).filter(Boolean)) {
       await db.prepare(stmt).run();
     }
@@ -48,7 +49,7 @@ try {
     fixture('NB-LEGACY', thisShift, 'Legacy window'),
     fixture('NB-BAD-DATE', thisShift, '2026-02-31 - Morning (8 AM–11 AM) (IST)')
   ]);
-  const decision = db.prepare('INSERT INTO dispatch_decisions VALUES (?, ?, ?, 0, ?)');
+  const decision = db.prepare('INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at, fulfillment_stage) VALUES (?, ?, ?, 0, ?)');
   await db.batch([
     decision.bind('NB-LATE-OUT','accepted','staff','out'),
     decision.bind('NB-LATE-DONE','accepted','staff','done'),
@@ -92,5 +93,38 @@ try {
   assert.equal(first.orders.length, 100);
   assert.equal(second.nextOffset, null);
   assert.equal(new Set([...first.orders, ...second.orders].map(o => o.id)).size, 110);
+  const batch = (data, session = cookie, origin = 'http://dispatch.test') => runtime.dispatchFetch(
+    'http://dispatch.test/api/dispatch/batch-decision', {
+      method: 'POST', headers: { origin, cookie: session }, body: JSON.stringify(data)
+    });
+  const accept = orderIds => ({ orderIds, decision: 'accepted' });
+  assert.equal((await batch(accept(['NB-LEGACY']), '')).status, 401);
+  assert.equal((await batch(accept(['NB-LEGACY']), '__Host-neerbeku_session=visitor-fixture')).status, 401);
+  assert.equal((await batch(accept(['NB-LEGACY']), cookie, 'http://outside.test')).status, 403);
+  assert.equal((await batch(accept(['NB-LEGACY','NB-LEGACY']))).status, 400);
+  assert.equal((await batch({orderIds:['NB-LEGACY'],decision:'declined'})).status, 400);
+  assert.equal((await batch(accept(['NB-LEGACY','NB-LATE-OUT']))).status, 409);
+  assert.equal((await batch(accept(['NB-LEGACY','NB-DOES-NOT-EXIST']))).status, 409);
+  assert.equal(await db.prepare("SELECT decision FROM dispatch_decisions WHERE order_id='NB-LEGACY'").first(), null);
+  const packed = await batch(accept(['NB-LATE-NEW','NB-LEGACY']));
+  assert.equal(packed.status, 200);
+  assert.deepEqual(await packed.json(), { updated: 2 });
+  assert.equal((await receive('order?id=NB-LATE-NEW')).order.decision, 'accepted');
+
+  const decline = orderIds => ({ orderIds, decision:'declined', reason:'out_of_stock' });
+  const race = await Promise.all([batch(decline(['NB-PAGE-000','NB-PAGE-001'])),
+    batch(accept(['NB-PAGE-000','NB-PAGE-002']))]);
+  assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+  const ids = ['NB-PAGE-000', 'NB-PAGE-001', 'NB-PAGE-002'];
+  const {results:written} = await db.prepare("SELECT order_id, decision, decline_reason FROM dispatch_decisions WHERE order_id IN (?, ?, ?) ORDER BY order_id").bind(...ids).all();
+  const declineWon = race[0].status === 200;
+  assert.deepEqual(written.map(row => [row.order_id, row.decision, row.decline_reason]), declineWon ?
+    [[ids[0],'declined','out_of_stock'],[ids[1],'declined','out_of_stock']] :
+    [[ids[0],'accepted',null],[ids[2],'accepted',null]]);
+  const declined = await batch(decline(['NB-DATE-FIRST']));
+  assert.equal(declined.status, 200);
+  assert.deepEqual(await db.prepare("SELECT decline_reason FROM dispatch_decisions WHERE order_id='NB-DATE-FIRST'").first(),
+    {decline_reason:'out_of_stock'});
+  console.log('PASS: staff-only atomic bulk decisions, no partial writes on conflict, decline reasons persisted');
   console.log('PASS: workerd/D1 IST boundary, due dates, carryovers, terminal exclusion, history, staff-only lookup and pagination');
 } finally { await runtime.dispose(); }
