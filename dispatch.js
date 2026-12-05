@@ -30,9 +30,7 @@ let viewError = '';
 const expanded = new Set();
 const pendingOrders = new Set();
 
-const markedOrders = new Set();
 const openGroups = new Set();
-let selectMode = false;
 let expandEverything = false;
 let sheetRequest = null;
 let recentAcceptance = null;
@@ -44,7 +42,7 @@ let mutationVersion = 0;
 
 function showStage(stage) {
   const changed = selectedStage !== stage;
-  if (changed) resetQueueSelection();
+  if (changed) resetGroupExpansion();
   selectedStage = stage;
   renderBoard();
   if (changed && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -147,7 +145,7 @@ function showLogin(message) {
   packingPending.clear();
   pendingOrders.clear();
   expanded.clear();
-  resetQueueSelection();
+  resetGroupExpansion();
   clearRecentAcceptance();
   document.body.classList.remove('packing-view');
   if (get('decision-sheet').open) get('decision-sheet').close();
@@ -252,15 +250,11 @@ function orderCard(order) {
   card.dataset.order = order.id;
   const stage = orderStage(order);
   const meta = element('div', '', 'order-top muted');
-  const window = (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
-    .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$/, '').replace(/ \(IST\)$/, '')
-    .replace(/^ASAP - Within 1-2 Hours$/, 'ASAP · within 1–2 hours');
-  meta.append(element('strong', window || 'Delivery time not set', 'delivery-window'),
+  meta.classList.add('order-schedule');
+  meta.append(element('strong', deliveryLabel(order), 'delivery-window'),
     element('span', stageNames[stage], 'badge stage-badge'));
+  if (order.carryover) meta.append(element('span', 'Overdue', 'warning-pill'));
   card.append(meta);
-  if (order.carryover) card.append(element('p', 'Carryover · due ' + readableDate(order.deliveryDay), 'carryover'));
-  else if (focusedOrder || historyMode) card.append(element('p', order.window ? 'Delivery: ' + order.window :
-    'Placed at ' + indiaTime.format(order.createdAt * 1000) + ' IST', 'muted'));
 
   const itemList = element('ul', '', 'order-items');
   for (const item of order.items) itemList.append(element('li', item.quantity + ' × ' + item.name));
@@ -346,10 +340,8 @@ async function updateOrder(endpoint, payload) {
   }
 }
 
-function resetQueueSelection() {
-  markedOrders.clear();
+function resetGroupExpansion() {
   openGroups.clear();
-  selectMode = false;
   expandEverything = false;
 }
 
@@ -391,12 +383,28 @@ const totalFor = rows => rows.reduce((acc, order) => acc + order.total, 0);
 const formatWindow = order => (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
   .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$/, '').replace(/ \(IST\)$/, '')
   .replace('ASAP - Within 1-2 Hours', 'ASAP · 1–2 hours');
-let activeNew = [];
+function deliveryLabel(order, currentDay = today()) {
+  const window = order.window || '';
+  const explicitDay = /^(\d{4}-\d{2}-\d{2}) - /.exec(window)?.[1] ||
+    / - (\d{4}-\d{2}-\d{2}) \(IST\)$/.exec(window)?.[1];
+  const placedDay = Number.isFinite(order.createdAt)
+    ? new Date(order.createdAt * 1000 + 19_800_000).toISOString().slice(0, 10) : '';
+  const deliveryDay = order.deliveryDay || explicitDay || placedDay;
+  const difference = dayNumber(deliveryDay) - dayNumber(currentDay);
+  const date = difference === 0 ? 'Today' : difference === 1 ? 'Tomorrow' :
+    Number.isFinite(difference) ? readableDate(deliveryDay) : '';
+  return [date, formatWindow(order) || 'Delivery time not set'].filter(Boolean).join(' · ');
+}
+
+function appendDeliverySlots(container, rows) {
+  const currentDay = today();
+  for (const label of new Set(rows.map(order => deliveryLabel(order, currentDay)))) {
+    container.append(element('span', label, 'slot-pill'));
+  }
+}
+
 
 function renderQueueTools(visible) {
-  activeNew = visible;
-  const valid = new Set(visible.map(order => order.id));
-  for (const id of markedOrders) if (!valid.has(id)) markedOrders.delete(id);
   get('queue-tools').hidden = !visible.length;
   const compactShift = !focusedOrder && !historyMode && !queue.hidden;
   document.body.classList.toggle('compact-shift', compactShift);
@@ -412,34 +420,6 @@ function renderQueueTools(visible) {
     const when = (sameDate ? 'Due ' : 'Oldest due ') + readableDate(oldest.deliveryDay);
     banner.textContent = count + ' overdue · ' + when;
   }
-  updateBulkBar();
-}
-
-function updateBulkBar() {
-  const count = markedOrders.size;
-  const eligible = activeNew.length;
-  get('bulk-bar').hidden = !eligible;
-  document.body.classList.toggle('has-bulk', Boolean(eligible));
-  const select = get('select-mode');
-  select.textContent = selectMode ? 'Clear' : 'Select';
-  select.setAttribute('aria-pressed', String(selectMode));
-  get('bulk-decline').hidden = !count;
-  get('bulk-accept').disabled = Boolean(pendingOrders.size || (!count && (selectMode || eligible > 200)));
-  get('bulk-accept').textContent = count ? 'Accept ' + labelForOrders(count) :
-    eligible > 200 ? 'Select up to 200' : 'Accept all ' + labelForOrders(eligible);
-}
-
-function markGroup(rows, control) {
-  const checked = control.checked;
-  selectMode = true;
-  if (checked && markedOrders.size + rows.filter(row => !markedOrders.has(row.id)).length > 200) {
-    status.textContent = 'Select at most 200 orders at once.';
-  } else {
-    for (const row of rows) checked ? markedOrders.add(row.id) : markedOrders.delete(row.id);
-  }
-  control.checked = rows.every(row => markedOrders.has(row.id));
-  control.indeterminate = !control.checked && rows.some(row => markedOrders.has(row.id));
-  updateBulkBar();
 }
 
 function groupingKey(order) {
@@ -468,36 +448,38 @@ function groupedCard(rows, compact) {
   const card = element('article', '', 'group-card' + (compact ? ' compact-card' : '') + (late.length ? ' overdue-card' : ''));
   card.dataset.order = first.id;
   const heading = element('div', '', 'group-heading');
-  const checkbox = element('input');
-  checkbox.type = 'checkbox';
-  checkbox.dataset.focus = 'select';
-  checkbox.setAttribute('aria-label', 'Select ' + labelForOrders(rows.length) + ' for ' + displayName(first));
-  checkbox.checked = rows.every(row => markedOrders.has(row.id));
-  checkbox.indeterminate = !checkbox.checked && rows.some(row => markedOrders.has(row.id));
-  checkbox.disabled = pending;
-  checkbox.onchange = () => markGroup(rows, checkbox);
   const person = element('div', '', 'group-person');
-  const area = shortArea(first.address);
+  const area = compact ? shortArea(first.address) : '';
   person.append(element('h3', displayName(first)), element('p', [area, labelForOrders(rows.length)].filter(Boolean).join(' · '), 'muted'));
-  heading.append(checkbox, person);
+  heading.append(person);
   const open = () => {
     if (openGroups.has(first.id)) openGroups.delete(first.id);
     else openGroups.add(first.id);
     renderBoard();
   };
+  const accept = queueButton('', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
+  accept.dataset.focus = 'quick-accept';
+  accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
+  accept.disabled = pending || rows.length > 200;
+  const tapTarget = compact ? card : heading;
+  if (!expandEverything) {
+    tapTarget.classList.add('order-expand-target');
+    tapTarget.onclick = event => {
+      if (!event.target.closest('button, input, a, label, summary')) open();
+    };
+  }
   if (compact) {
     const summary = element('div', '', 'compact-total');
     summary.append(element('strong', intPrice.format(totalFor(rows))), element('span', /^ASAP/.test(first.window) ? 'ASAP' :
       late.length ? 'Overdue' : 'Scheduled'));
-    const disclosure = queueButton('⌄', 'compact-disclosure', open);
+    const disclosure = queueButton('', 'compact-disclosure', open);
     disclosure.dataset.focus = 'disclosure';
     disclosure.setAttribute('aria-label', 'Expand ' + displayName(first));
     disclosure.setAttribute('aria-expanded', 'false');
-    const accept = queueButton('✓', 'primary quick-accept', () => showDecisionSheet(rows, 'accepted'));
-    accept.setAttribute('aria-label', 'Accept and pack ' + labelForOrders(rows.length));
-    accept.disabled = pending;
     heading.append(summary, disclosure, accept);
-    card.append(heading);
+    const schedule = element('div', '', 'order-badges compact-schedule');
+    appendDeliverySlots(schedule, rows);
+    card.append(heading, schedule);
     return card;
   }
   const phone = (first.phone || '').replace(/[^0-9+]/g, '');
@@ -511,19 +493,20 @@ function groupedCard(rows, compact) {
     heading.append(map);
   }
   if (!expandEverything) {
-    const collapse = queueButton('⌃', 'compact-disclosure', open);
+    const collapse = queueButton('', 'compact-disclosure', open);
     collapse.dataset.focus = 'disclosure';
     collapse.setAttribute('aria-label', 'Collapse ' + displayName(first));
     collapse.setAttribute('aria-expanded', 'true');
     heading.append(collapse);
   }
+  heading.append(accept);
   card.append(heading);
   const badges = element('div', '', 'order-badges');
   if (late.length) {
     const days = Math.max(...late.map(daysPast));
     badges.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
   }
-  for (const window of new Set(rows.map(formatWindow).filter(Boolean))) badges.append(element('span', window, 'slot-pill'));
+  appendDeliverySlots(badges, rows);
   card.append(badges);
   const lines = element('div', '', 'group-lines');
   for (const order of rows) {
@@ -546,22 +529,11 @@ function groupedCard(rows, compact) {
   const total = element('div', '', 'group-total');
   total.append(element('span', unitsText || labelForOrders(rows.length), 'muted'), element('strong', price.format(totalFor(rows))));
   card.append(total);
-  const address = element('details', '', 'group-address');
-  address.open = expanded.has(first.id);
-  address.ontoggle = () => {
-    if (!address.isConnected) return;
-    if (address.open) expanded.add(first.id); else expanded.delete(first.id);
-  };
-  const summary = element('summary', first.address || 'Delivery address');
-  summary.dataset.focus = 'details';
-  address.append(summary, element('p', first.address));
-  card.append(address);
+  if (first.address) card.append(element('p', first.address, 'group-address muted'));
   const actions = element('div', '', 'actions order-actions');
-  const accept = queueButton('✓  Accept and pack' + (rows.length === 2 ? ' both' : rows.length > 2 ? ' ' + rows.length : ''),
-    'primary', () => showDecisionSheet(rows, 'accepted'));
   const decline = queueButton('Decline…', 'decline', () => showDecisionSheet(rows, 'declined'));
-  accept.disabled = decline.disabled = pending || rows.length > 200;
-  actions.append(accept, decline);
+  decline.disabled = pending || rows.length > 200;
+  actions.append(decline);
   card.append(actions);
   return card;
 }
@@ -600,7 +572,6 @@ async function submitBatch(event) {
   const version = sessionVersion;
   get('decision-sheet').close();
   for (const id of ids) pendingOrders.add(id);
-  updateBulkBar();
   renderBoard();
   status.textContent = 'Saving ' + labelForOrders(ids.length) + '…';
   try {
@@ -611,10 +582,8 @@ async function submitBatch(event) {
       if (acceptedIds.has(order.id)) order.decision = request.decision;
     }
     for (const id of ids) {
-      markedOrders.delete(id);
       pendingOrders.delete(id);
     }
-    if (!markedOrders.size) selectMode = false;
     const goToPacking = request.decision === 'accepted' && !historyMode && !focusedOrder &&
       lastView === view && selectedStage === stage;
     if (request.decision === 'declined') {
@@ -711,7 +680,9 @@ function packingCard(rows) {
     map.rel = 'noopener';
     top.append(map);
   }
-  body.append(top);
+  const schedule = element('div', '', 'order-badges');
+  appendDeliverySlots(schedule, rows);
+  body.append(top, schedule);
   const counts = element('div', '', 'pack-counts');
   if (late.length) {
     const days = Math.max(...late.map(daysPast));
@@ -845,10 +816,6 @@ async function sendPackedGroup(rows) {
 }
 
 get('expand-all').onclick = () => { expandEverything = !expandEverything; openGroups.clear(); renderBoard(); };
-get('select-mode').onclick = () => { selectMode = !selectMode; markedOrders.clear(); renderBoard(); };
-const selectedOrders = () => activeNew.filter(row => markedOrders.has(row.id));
-get('bulk-decline').onclick = () => showDecisionSheet(selectedOrders(), 'declined');
-get('bulk-accept').onclick = () => showDecisionSheet(selectMode ? selectedOrders() : activeNew, 'accepted');
 get('sheet-cancel').onclick = () => get('decision-sheet').close();
 get('decision-sheet').addEventListener('close', () => { sheetRequest = null; });
 get('decision-form').onsubmit = submitBatch;
@@ -913,7 +880,7 @@ async function refresh({ clear = false, quiet = false } = {}) {
     viewError = '';
     orderList = [];
     expanded.clear();
-    resetQueueSelection();
+    resetGroupExpansion();
     renderBoard();
   }
   viewControls();
