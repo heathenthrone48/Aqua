@@ -223,8 +223,8 @@ input[type="checkbox"], input[type="radio"] { padding: 0; min-height: 0; inline-
   background: #fff; border: 1px solid #e6eaed; border-radius: 1.25rem;
   box-shadow: 0 2px 6px #2635430b;
 }
-.group-card.new-order-card { border-color: #c4dfcf; background: #f3fbf6; }
-.group-card.overdue-card { border-color: #e6aaa1; background: #fff3f1; }
+.group-card.new-order-card { border: 2px solid #8fc5a7; }
+.group-card.overdue-card { border: 2px solid #e6aaa1; }
 .group-heading { display: flex; align-items: flex-start; gap: .65rem; }
 .group-person { flex: 1; min-width: 0; }
 .group-person h3 { font-weight: 850; overflow-wrap: anywhere; }
@@ -242,7 +242,6 @@ input[type="checkbox"], input[type="radio"] { padding: 0; min-height: 0; inline-
 .group-card .order-badges span { padding: .3rem .58rem; border-radius: .55rem; }
 .group-card .warning-pill { background: #fde7e3; color: #962e25; }
 .group-card .slot-pill { background: #edf2f5; color: #394957; }
-.group-card.new-order-card:not(.overdue-card) .slot-pill { background: #e0f2e7; color: #235d41; }
 .group-card.overdue-card .slot-pill { background: #e4f0fa; color: #20577f; }
 .group-lines { background: #f5f7f8; border: 1px solid #e9edef; border-radius: .85rem; padding: .15rem .75rem; }
 .group-line { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: .55rem; padding: .62rem 0; }
