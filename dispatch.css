@@ -373,6 +373,11 @@ article .pack-label { margin: .55rem 0 .45rem; color: var(--muted); font-size: .
   min-height: 68px; display: flex; align-items: center; gap: .75rem; margin: 0 0 .5rem; padding: .6rem .76rem;
   border: 1px solid #d5dde5; border-radius: .92rem; color: #19242f; cursor: pointer;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .pack-line { transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+  .pack-progress::-webkit-progress-value { transition: width 150ms ease-out; }
+}
+
 .pack-line.packed { background: #e6f4eb; border-color: #a9d8bd; color: #4b606c; }
 .pack-line input[type="checkbox"] { flex: 0 0 22px; inline-size: 22px; block-size: 22px; margin: 0; accent-color: #1a8056; }
 .pack-line span { min-width: 0; }
