@@ -1,6 +1,7 @@
 'use strict';
 (() => {
   const storageKey = 'neerbeku-latest-tracking';
+  const accountFinishedKey = 'neerbeku-account-tracking-finished';
   const keepFinishedMs = 24 * 60 * 60 * 1000;
   const labels = {
     received: 'Order received',
@@ -27,6 +28,18 @@
   }
 
   window.neerbekuTracking = {
+    accountFinishedAt(order) {
+      if (order.status !== 'done' && order.status !== 'declined') return null;
+      const now = Date.now();
+      try {
+        const previous = JSON.parse(localStorage.getItem(accountFinishedKey));
+        if (previous?.orderId === order.orderId && Number.isFinite(previous.finishedAt)) {
+          return previous.finishedAt;
+        }
+        localStorage.setItem(accountFinishedKey, JSON.stringify({ orderId: order.orderId, finishedAt: now }));
+      } catch {}
+      return now;
+    },
     remember(entry) {
       if (!sameOrder(read(), entry)) write({ ...entry, status: 'received' });
     },
@@ -51,20 +64,29 @@
     const remaining = entry?.finishedAt ? entry.finishedAt + keepFinishedMs - Date.now() : null;
     card.hidden = !entry || (remaining !== null && remaining <= 0);
     if (card.hidden) return;
-    card.href = '/track-order#' + new URLSearchParams({ ref: entry.orderId, token: entry.token });
+    const params = new URLSearchParams({ ref: entry.orderId });
+    if (entry.token) params.set('token', entry.token);
+    card.href = '/track-order#' + params;
     caption.textContent = Object.hasOwn(labels, entry.status) ? labels[entry.status] : 'View order status';
-    if (remaining !== null) timer = setTimeout(refresh, remaining);
   }
 
   async function refresh() {
-    if (document.hidden) return;
+    if (document.hidden || loading) return;
     clearTimeout(timer);
-    const entry = read();
-    show(entry);
-    if (loading || card.hidden || entry.finishedAt) return;
-
     loading = true;
     try {
+      const latest = await fetch('/api/orders/tracking-account', { cache: 'no-store' });
+      if (!latest.ok) throw new Error('Tracking unavailable');
+      const account = await latest.json();
+      if (account.signedIn) {
+        const order = account.order;
+        show(order && { ...order, finishedAt: window.neerbekuTracking.accountFinishedAt(order) });
+        return;
+      }
+
+      const entry = read();
+      show(entry);
+      if (card.hidden || entry.finishedAt) return;
       const response = await fetch('/api/orders/track', {
         method: 'POST',
         cache: 'no-store',
@@ -74,18 +96,18 @@
       if (!sameOrder(read(), entry)) return;
       if (response.status === 404) {
         try { localStorage.removeItem(storageKey); } catch {}
+        show(null);
       } else if (response.ok) {
         const { status } = await response.json();
         window.neerbekuTracking.recordStatus(entry, status);
+        show(read());
       }
     } catch {
-      // Keep the link visible when the connection drops.
+      // Keep the last confirmed state while the connection recovers.
     } finally {
-      loading = false;
       clearTimeout(timer);
-      const current = read();
-      show(current);
-      if (!card.hidden && !current.finishedAt) timer = setTimeout(refresh, 20000);
+      loading = false;
+      timer = setTimeout(refresh, 20000);
     }
   }
 

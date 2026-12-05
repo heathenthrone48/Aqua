@@ -62,16 +62,43 @@
         <li data-stage="done">Delivered</li>
       </ol>
       <p id="sync"></p>
+      <div id="tracking-sign-in" hidden></div>
     </section>
     <footer>Need help? Call <a href="tel:+916364636093">+91 63646 36093</a>.</footer>
   </main>
-  <script src="/order-tracking.js?v=1"></script>
+  <script src="/order-tracking.js?v=2"></script>
   <script>
     'use strict';
     const params = new URLSearchParams(location.hash.slice(1));
-    const orderId = params.get('ref');
+    let orderId = params.get('ref');
     const token = params.get('token');
     const status = document.getElementById('status');
+    const signIn = document.getElementById('tracking-sign-in');
+
+    function showSignIn(clientId) {
+      status.textContent = 'Sign in with the Google account you used at checkout.';
+      if (!clientId || !signIn.hidden) return;
+      signIn.hidden = false;
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.onload = () => {
+        google.accounts.id.initialize({ client_id: clientId, callback: async ({ credential }) => {
+          try {
+            const response = await fetch('/api/auth/google', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ credential })
+            });
+            if (!response.ok) throw new Error('Sign-in failed');
+            location.reload();
+          } catch {
+            status.textContent = 'Could not sign in. Please try again.';
+          }
+        } });
+        google.accounts.id.renderButton(signIn, { theme: 'outline', size: 'large' });
+      };
+      script.onerror = () => { status.textContent = 'Google sign-in is temporarily unavailable.'; };
+      document.head.append(script);
+    }
     const reference = document.getElementById('reference');
     const progress = document.getElementById('progress');
     const sync = document.getElementById('sync');
@@ -94,12 +121,34 @@
       clearTimeout(timer);
       loading = true;
       try {
+        let account;
+        if (!token && !orderId) {
+          const latest = await fetch('/api/orders/tracking-account', { cache: 'no-store' });
+          if (!latest.ok) throw new Error('Tracking unavailable');
+          account = await latest.json();
+          if (!account.order) {
+            stopped = true;
+            if (account.signedIn) status.textContent = 'There are no tracked orders on this account yet.';
+            else showSignIn(account.clientId);
+            return;
+          }
+          orderId = account.order.orderId;
+        }
         const response = await fetch('/api/orders/track', {
           method: 'POST',
           cache: 'no-store',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ orderId, token })
         });
+        if (response.status === 401 && !token) {
+          const latest = await fetch('/api/orders/tracking-account', { cache: 'no-store' });
+          if (!latest.ok) throw new Error('Tracking unavailable');
+          showSignIn((await latest.json()).clientId);
+          reference.hidden = progress.hidden = orb.hidden = true;
+          sync.textContent = '';
+          stopped = true;
+          return;
+        }
         if (response.status === 404) {
           status.textContent = 'This tracking link is unavailable.';
           reference.hidden = progress.hidden = orb.hidden = true;
@@ -119,7 +168,8 @@
         orb.dataset.stage = order.status;
         orb.textContent = icons[order.status];
         orb.classList.toggle('active', order.status !== 'done' && order.status !== 'declined');
-        window.neerbekuTracking?.recordStatus({ orderId, token }, order.status);
+        if (token) window.neerbekuTracking?.recordStatus({ orderId, token }, order.status);
+        else window.neerbekuTracking?.accountFinishedAt(order);
         const current = steps.findIndex(step => step.dataset.stage === order.status);
         progress.hidden = current < 0;
         steps.forEach((step, index) => {
@@ -138,7 +188,8 @@
       }
     }
 
-    if (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId || '') || !/^[a-f0-9]{64}$/.test(token || '')) {
+    if ((orderId !== null && !/^[A-Za-z0-9_-]{3,80}$/.test(orderId)) ||
+        (token !== null && (!orderId || !/^[a-f0-9]{64}$/.test(token)))) {
       status.textContent = 'Open the tracking link from your order confirmation.';
     } else {
       document.addEventListener('visibilitychange', refresh);

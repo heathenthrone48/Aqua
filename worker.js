@@ -361,21 +361,47 @@ function matchesTrackingHash(row, hash) {
   catch { return false; }
 }
 
+const customerTrackingRows = `
+  SELECT o.order_id, o.order_json, d.decision, d.fulfillment_stage
+  FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+`;
+
+function customerTrackingStatus(row) {
+  const status = row.decision === "declined" ? "declined" :
+    row.decision === "accepted" ? (row.fulfillment_stage || "packing") : "received";
+  return { orderId: row.order_id, status };
+}
+
+function accountOwnsOrder(row, user) {
+  if (!row || !user?.google_sub) return false;
+  try { return JSON.parse(row.order_json).trackingOwner === user.google_sub; }
+  catch { return false; }
+}
+
+async function latestAccountOrder(request, env) {
+  const user = await getCurrentUser(request, env);
+  if (!user) return json({ signedIn: false, order: null, clientId: env.GOOGLE_CLIENT_ID });
+  const row = await env.DB.prepare(customerTrackingRows + `
+    WHERE CASE WHEN json_valid(o.order_json) THEN json_extract(o.order_json, '$.trackingOwner') END = ?
+    ORDER BY o.created_at DESC, o.order_id DESC LIMIT 1
+  `).bind(user.google_sub).first();
+  return json({ signedIn: true, order: row ? customerTrackingStatus(row) : null });
+}
+
 async function trackOrder(request, env) {
   const { orderId, token } = await request.json().catch(() => null) || {};
   const notFound = () => json({ error: "This tracking link is unavailable." }, 404);
-  if (typeof orderId !== "string" || !dispatchOrderId.test(orderId) ||
-      typeof token !== "string" || !trackingTokenPattern.test(token)) return notFound();
+  if (typeof orderId !== "string" || !dispatchOrderId.test(orderId)) return notFound();
 
-  const row = await env.DB.prepare(`
-    SELECT o.order_json, d.decision, d.fulfillment_stage
-    FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
-    WHERE o.order_id = ?
-  `).bind(orderId).first();
-  if (!matchesTrackingHash(row, await sha256Hex(token))) return notFound();
-  const status = row.decision === "declined" ? "declined" :
-    row.decision === "accepted" ? (row.fulfillment_stage || "packing") : "received";
-  return json({ orderId, status });
+  const row = await env.DB.prepare(customerTrackingRows + " WHERE o.order_id = ?").bind(orderId).first();
+  if (typeof token === "string" && trackingTokenPattern.test(token)) {
+    if (!matchesTrackingHash(row, await sha256Hex(token))) return notFound();
+  } else {
+    const user = await getCurrentUser(request, env);
+    if (!user) return json({ error: "Sign in to track this order." }, 401);
+    if (!accountOwnsOrder(row, user)) return notFound();
+  }
+  return json(customerTrackingStatus(row));
 }
 
 async function dispatchApi(request, env, url, ctx) {
@@ -849,7 +875,7 @@ async function validateOrderPricing(order, totalAmount, env) {
 
 async function notifyTelegram(order, siteOrigin, relay) {
   try {
-    const { trackingHash, ...notification } = order;
+    const { trackingHash, trackingOwner, ...notification } = order;
     const response = await relay.fetch(TELEGRAM_ORDER_WORKER_URL, {
       method: "POST",
       headers: {
@@ -888,7 +914,7 @@ export default {
 
     const isDeliveryRouteTest = url.pathname === "/api/delivery/route" && request.method === "POST";
 
-    const isTracking = ["/track-order", "/track-order/", "/track-order.html", "/api/orders/track"].includes(url.pathname);
+    const isTracking = ["/track-order", "/track-order/", "/track-order.html", "/api/orders/track", "/api/orders/tracking-account"].includes(url.pathname);
 
     if (env.MAINTENANCE_MODE === "true" && !isDeliveryRouteTest && !isTracking) {
       const headers = {
@@ -926,6 +952,7 @@ export default {
 
       if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url, ctx);
       if (url.pathname === "/api/orders/track" && request.method === "POST") return await trackOrder(request, env);
+      if (url.pathname === "/api/orders/tracking-account" && request.method === "GET") return await latestAccountOrder(request, env);
 
       if (url.pathname === "/api/delivery/route" && request.method === "POST") {
         let data;
@@ -1120,13 +1147,16 @@ export default {
         if (!validated) return json({ error: "Please check the order details and try again." }, 400);
 
         const { order, totalAmount } = validated;
+        const trackingUser = await getCurrentUser(request, env);
+        const trackingOwner = trackingUser?.google_sub || null;
         const trackingHash = typeof data.trackingToken === "string" && trackingTokenPattern.test(data.trackingToken)
           ? await sha256Hex(data.trackingToken) : null;
         const lookupExisting = () => env.DB.prepare("SELECT telegram_status, order_json FROM orders WHERE order_id = ?")
           .bind(order.orderId).first();
         const duplicateOrder = existing => json({ success: true, saved: true, duplicate: true,
           telegramSent: existing.telegram_status === "sent", orderId: order.orderId,
-          trackingAvailable: matchesTrackingHash(existing, trackingHash) });
+          trackingAvailable: accountOwnsOrder(existing, trackingUser) || matchesTrackingHash(existing, trackingHash),
+          trackingAccount: accountOwnsOrder(existing, trackingUser) });
         const existing = await lookupExisting();
         if (existing) return duplicateOrder(existing);
         const pricingError = await validateOrderPricing(order, totalAmount, env);
@@ -1138,7 +1168,7 @@ export default {
           ON CONFLICT(order_id) DO NOTHING`)
           .bind(order.orderId, now, order.name, order.phone, order.address,
             JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow,
-            JSON.stringify(trackingHash ? { ...order, trackingHash } : order)).run();
+            JSON.stringify({ ...order, trackingHash, trackingOwner })).run();
 
         if (!inserted.meta?.changes) {
           const existing = await lookupExisting();
@@ -1152,7 +1182,7 @@ export default {
             .catch(() => console.warn("Native Android order push failed")));
         }
         const telegramSent = await sendSavedOrderNotification(order, url.origin, env);
-        return json({ success: true, saved: true, telegramSent, orderId: order.orderId, trackingAvailable: Boolean(trackingHash) });
+        return json({ success: true, saved: true, telegramSent, orderId: order.orderId, trackingAvailable: Boolean(trackingOwner || trackingHash), trackingAccount: Boolean(trackingOwner) });
       }
 
       if (url.pathname === "/api/admin/orders/retry-telegram" && request.method === "POST") {
@@ -1356,7 +1386,7 @@ export default {
       console.error("Worker request failed:", error);
       return json({ error: url.pathname === "/api/orders"
         ? "Order could not be saved. Please try again or call the store before placing another order."
-        : url.pathname === "/api/orders/track" ? "Order tracking is temporarily unavailable."
+        : ["/api/orders/track", "/api/orders/tracking-account"].includes(url.pathname) ? "Order tracking is temporarily unavailable."
         : url.pathname.startsWith("/api/dispatch/") ? "Dispatch service unavailable. Try again."
           : "Stock service unavailable" }, 503);
     }

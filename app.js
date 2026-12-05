@@ -1216,8 +1216,12 @@ document.addEventListener('deliverylocationchange', () => {
             tracking.hidden = result.trackingAvailable !== true;
             if (!tracking.hidden) {
               const entry = { orderId: orderRef, token: payload.trackingToken };
-              tracking.href = '/track-order#' + new URLSearchParams({ ref: entry.orderId, token: entry.token });
-              window.neerbekuTracking?.remember(entry);
+              const params = new URLSearchParams({ ref: entry.orderId });
+              if (result.trackingAccount !== true) {
+                params.set('token', entry.token);
+                window.neerbekuTracking?.remember(entry);
+              }
+              tracking.href = '/track-order#' + params;
             }
           }
           
