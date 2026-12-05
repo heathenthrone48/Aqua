@@ -33,7 +33,18 @@
     #progress li:not(:last-child)::after { content: ''; position: absolute; width: 2px; left: .76rem; top: 1.35rem; bottom: -.15rem; background: #d3e1ef; }
     #progress li.complete::after { background: #25836b; }
     #progress li::before { content: ''; position: absolute; left: 0; top: .05rem; width: 1.5rem; height: 1.5rem; border: 2px solid #d3e1ef; border-radius: 50%; box-sizing: border-box; }
-    #progress li.complete::before { content: '✓'; display: grid; place-items: center; background: #237c66; border-color: #237c66; color: #fff; }
+    #progress li.complete::before { background: #237c66; border-color: #237c66; }
+    #progress li.complete strong::before {
+      content: '';
+      position: absolute;
+      width: .36rem;
+      height: .66rem;
+      left: .55rem;
+      top: .36rem;
+      border: solid white;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
     #progress li[aria-current="step"]::before { background: #fff; border: .48rem solid #086bd5; box-shadow: 0 0 0 .28rem #e2f0fb; }
     #progress strong { color: #142e4c; }
     #progress li[aria-current="step"] strong::after { content: 'Now'; background: #e2f0fb; color: #17588c; font-size: .68rem; border-radius: .3rem; margin-left: .4rem; padding: .12rem .32rem; }
