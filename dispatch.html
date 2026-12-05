@@ -11,9 +11,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/dispatch.css?v=compact-only-3">
-  <script src="/dispatch.js?v=compact-only-3" defer></script>
-  <script src="/dispatch-native.js?v=dispatch-motion-1" defer></script>
+  <link rel="stylesheet" href="/dispatch.css?v=compact-only-4">
+  <script src="/dispatch.js?v=compact-only-4" defer></script>
+  <script src="/dispatch-native.js?v=compact-only-4" defer></script>
 </head>
 <body>
   <header>
@@ -27,8 +27,6 @@
         <section id="dispatch-alerts-settings" hidden aria-labelledby="alerts-title">
           <h2 id="alerts-title">Android alerts</h2>
           <p id="dispatch-alerts-status" class="muted" role="status"></p>
-          <button id="dispatch-alerts-test" type="button" hidden>Send test alert</button>
-          <p id="dispatch-alerts-result" class="muted" role="status"></p>
         </section>
         <button id="install" hidden>Install app</button>
         <button id="logout" type="button">Sign out</button>
@@ -66,11 +64,6 @@
       <p id="overdue-banner" class="overdue-banner" hidden></p>
       </div>
       <div id="orders" aria-busy="false"></div>
-      <div id="bulk-bar" class="bulk-bar" hidden>
-        <button id="select-mode" type="button" aria-pressed="false">Select</button>
-        <button id="bulk-decline" type="button" hidden>Decline</button>
-        <button id="bulk-accept" class="primary" type="button"></button>
-      </div>
     </section>
   </main>
   <dialog id="decision-sheet" aria-labelledby="sheet-title">
