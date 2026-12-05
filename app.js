@@ -1174,10 +1174,16 @@ document.addEventListener('deliverylocationchange', () => {
 
       const signature = JSON.stringify(payload);
       if (lastOrderAttempt?.signature !== signature) {
-        lastOrderAttempt = { signature, orderId: generateMemorableOrderId() };
+        lastOrderAttempt = {
+          signature,
+          orderId: generateMemorableOrderId(),
+          trackingToken: Array.from(crypto.getRandomValues(new Uint8Array(32)),
+            byte => byte.toString(16).padStart(2, '0')).join('')
+        };
       }
       const orderRef = lastOrderAttempt.orderId;
       payload.orderId = orderRef;
+      payload.trackingToken = lastOrderAttempt.trackingToken;
 
       try {
         const response = await fetch('/api/orders', {
@@ -1205,6 +1211,15 @@ document.addEventListener('deliverylocationchange', () => {
           }, cart, totalBill);
 
           document.getElementById('order-ref-code').innerText = orderRef;
+          const tracking = document.getElementById('confirm-tracking');
+          if (tracking) {
+            tracking.hidden = result.trackingAvailable !== true;
+            if (!tracking.hidden) {
+              tracking.href = '/track-order#' + new URLSearchParams({
+                ref: orderRef, token: payload.trackingToken
+              });
+            }
+          }
           
           renderConfirmation({
             items: Object.values(cart),
