@@ -223,7 +223,8 @@ input[type="checkbox"], input[type="radio"] { padding: 0; min-height: 0; inline-
   background: #fff; border: 1px solid #e6eaed; border-radius: 1.25rem;
   box-shadow: 0 2px 6px #2635430b;
 }
-.group-card.overdue-card { border-color: #e7b6b0; }
+.group-card.new-order-card { border: 2px solid #8fc5a7; }
+.group-card.overdue-card { border: 2px solid #e6aaa1; }
 .group-heading { display: flex; align-items: flex-start; gap: .65rem; }
 .group-person { flex: 1; min-width: 0; }
 .group-person h3 { font-weight: 850; overflow-wrap: anywhere; }
@@ -249,7 +250,7 @@ input[type="checkbox"], input[type="radio"] { padding: 0; min-height: 0; inline-
 .group-line small { display: block; font-size: .72rem; }
 .group-line .order-items { margin: 0 0 .25rem; line-height: 1.35; font-weight: 750; }
 .group-contact { display: flex; flex-wrap: wrap; gap: .55rem; }
-.group-contact .contact-icon { flex: 1 1 7rem; width: auto; gap: .4rem; display: flex; justify-content: center; background: #e4f0fa; color: #20577f; border: 0; text-decoration: none; font-weight: 750; }
+.group-contact .contact-icon { flex: 1 1 7rem; width: auto; border-radius: .75rem; gap: .4rem; display: flex; justify-content: center; background: #e4f0fa; color: #20577f; border: 0; text-decoration: none; font-weight: 750; }
 .group-address { border-top: 1px solid #e9edef; padding-top: .6rem; overflow-wrap: anywhere; }
 .group-address strong { display: block; color: var(--muted); font-size: .72rem; text-transform: uppercase; }
 .group-address p { font-size: .88rem; }

@@ -475,7 +475,8 @@ function groupedCard(rows, compact, stage = 'new') {
   const first = rows[0];
   const late = rows.filter(row => row.carryover && row.deliveryDay);
   const pending = rows.some(row => pendingOrders.has(row.id));
-  const card = element('article', '', 'group-card' + (late.length ? ' overdue-card' : ''));
+  const card = element('article', '', 'group-card' + (stage === 'new' ? ' new-order-card' : '') +
+    (late.length ? ' overdue-card' : ''));
   card.dataset.order = first.id;
 
   const toggle = () => {
@@ -502,8 +503,7 @@ function groupedCard(rows, compact, stage = 'new') {
   }
 
   const badges = element('div', '', 'order-badges');
-  const dates = [...new Set(late.map(row => row.deliveryDay))].sort();
-  for (const date of dates) badges.append(element('span', 'Overdue · due ' + readableDate(date), 'warning-pill'));
+  if (late.length) badges.append(element('span', 'Overdue', 'warning-pill'));
   appendDeliverySlots(badges, rows);
   card.append(badges);
 
