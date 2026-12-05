@@ -353,6 +353,31 @@ function dispatchOrder(row, shiftDay = '') {
   };
 }
 
+const trackingTokenPattern = /^[a-f0-9]{64}$/;
+
+function matchesTrackingHash(row, hash) {
+  if (!row || !hash) return false;
+  try { return JSON.parse(row.order_json).trackingHash === hash; }
+  catch { return false; }
+}
+
+async function trackOrder(request, env) {
+  const { orderId, token } = await request.json().catch(() => null) || {};
+  const notFound = () => json({ error: "This tracking link is unavailable." }, 404);
+  if (typeof orderId !== "string" || !dispatchOrderId.test(orderId) ||
+      typeof token !== "string" || !trackingTokenPattern.test(token)) return notFound();
+
+  const row = await env.DB.prepare(`
+    SELECT o.order_json, d.decision, d.fulfillment_stage
+    FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+    WHERE o.order_id = ?
+  `).bind(orderId).first();
+  if (!matchesTrackingHash(row, await sha256Hex(token))) return notFound();
+  const status = row.decision === "declined" ? "declined" :
+    row.decision === "accepted" ? (row.fulfillment_stage || "packing") : "received";
+  return json({ orderId, status });
+}
+
 async function dispatchApi(request, env, url, ctx) {
   const user = await getDispatchUser(request, env);
   if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
@@ -824,13 +849,14 @@ async function validateOrderPricing(order, totalAmount, env) {
 
 async function notifyTelegram(order, siteOrigin, relay) {
   try {
+    const { trackingHash, ...notification } = order;
     const response = await relay.fetch(TELEGRAM_ORDER_WORKER_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Origin": siteOrigin
       },
-      body: JSON.stringify(order),
+      body: JSON.stringify(notification),
       signal: AbortSignal.timeout(10000)
     });
     const result = await response.json().catch(() => null);
@@ -862,7 +888,9 @@ export default {
 
     const isDeliveryRouteTest = url.pathname === "/api/delivery/route" && request.method === "POST";
 
-    if (env.MAINTENANCE_MODE === "true" && !isDeliveryRouteTest) {
+    const isTracking = ["/track-order", "/track-order/", "/track-order.html", "/api/orders/track"].includes(url.pathname);
+
+    if (env.MAINTENANCE_MODE === "true" && !isDeliveryRouteTest && !isTracking) {
       const headers = {
         "Cache-Control": "no-store, max-age=0",
         "X-Robots-Tag": "noindex"
@@ -880,7 +908,7 @@ export default {
 
     if (!url.pathname.startsWith("/api/")) {
       const response = await env.ASSETS.fetch(request);
-      if (!url.pathname.startsWith("/dispatch")) return response;
+      if (!url.pathname.startsWith("/dispatch") && !isTracking) return response;
       const headers = new Headers(response.headers);
       headers.set("Cache-Control", "no-cache");
       headers.set("X-Robots-Tag", "noindex");
@@ -897,6 +925,7 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url, ctx);
+      if (url.pathname === "/api/orders/track" && request.method === "POST") return await trackOrder(request, env);
 
       if (url.pathname === "/api/delivery/route" && request.method === "POST") {
         let data;
@@ -1091,11 +1120,15 @@ export default {
         if (!validated) return json({ error: "Please check the order details and try again." }, 400);
 
         const { order, totalAmount } = validated;
-        const existing = await env.DB.prepare("SELECT telegram_status FROM orders WHERE order_id = ?")
+        const trackingHash = typeof data.trackingToken === "string" && trackingTokenPattern.test(data.trackingToken)
+          ? await sha256Hex(data.trackingToken) : null;
+        const lookupExisting = () => env.DB.prepare("SELECT telegram_status, order_json FROM orders WHERE order_id = ?")
           .bind(order.orderId).first();
-        if (existing) {
-          return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
-        }
+        const duplicateOrder = existing => json({ success: true, saved: true, duplicate: true,
+          telegramSent: existing.telegram_status === "sent", orderId: order.orderId,
+          trackingAvailable: matchesTrackingHash(existing, trackingHash) });
+        const existing = await lookupExisting();
+        if (existing) return duplicateOrder(existing);
         const pricingError = await validateOrderPricing(order, totalAmount, env);
         if (pricingError) return pricingError;
         const now = Math.floor(Date.now() / 1000);
@@ -1104,13 +1137,13 @@ export default {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
           ON CONFLICT(order_id) DO NOTHING`)
           .bind(order.orderId, now, order.name, order.phone, order.address,
-            JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow, JSON.stringify(order)).run();
+            JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow,
+            JSON.stringify(trackingHash ? { ...order, trackingHash } : order)).run();
 
         if (!inserted.meta?.changes) {
-          const existing = await env.DB.prepare("SELECT telegram_status FROM orders WHERE order_id = ?")
-            .bind(order.orderId).first();
+          const existing = await lookupExisting();
           if (!existing) return json({ error: "Could not confirm that the order was saved. Please contact the store before retrying." }, 503);
-          return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
+          return duplicateOrder(existing);
         }
 
         const nativeConfig = nativeMessagingConfig(env);
@@ -1119,7 +1152,7 @@ export default {
             .catch(() => console.warn("Native Android order push failed")));
         }
         const telegramSent = await sendSavedOrderNotification(order, url.origin, env);
-        return json({ success: true, saved: true, telegramSent, orderId: order.orderId });
+        return json({ success: true, saved: true, telegramSent, orderId: order.orderId, trackingAvailable: Boolean(trackingHash) });
       }
 
       if (url.pathname === "/api/admin/orders/retry-telegram" && request.method === "POST") {
@@ -1323,6 +1356,7 @@ export default {
       console.error("Worker request failed:", error);
       return json({ error: url.pathname === "/api/orders"
         ? "Order could not be saved. Please try again or call the store before placing another order."
+        : url.pathname === "/api/orders/track" ? "Order tracking is temporarily unavailable."
         : url.pathname.startsWith("/api/dispatch/") ? "Dispatch service unavailable. Try again."
           : "Stock service unavailable" }, 503);
     }
