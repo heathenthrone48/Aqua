@@ -33,11 +33,8 @@ const pendingOrders = new Set();
 const markedOrders = new Set();
 const openGroups = new Set();
 let selectMode = false;
-let visibleGroups = 1;
-let overdueFirst = true;
 let expandEverything = false;
 let sheetRequest = null;
-let compactMode = false;
 let recentAcceptance = null;
 let undoTimer;
 let undoPending = false;
@@ -56,7 +53,6 @@ function showStage(stage) {
       { opacity: 1, transform: 'translateY(0)' }], { duration: 150, easing: 'ease-out' });
   }
 }
-try { compactMode = localStorage.getItem('dispatch-compact') === 'true'; } catch {}
 
 function orderStage(order) {
   if (!order.decision) return 'new';
@@ -355,7 +351,6 @@ function resetQueueSelection() {
   openGroups.clear();
   selectMode = false;
   expandEverything = false;
-  visibleGroups = 1;
 }
 
 function queueButton(label, className, action) {
@@ -403,13 +398,10 @@ function renderQueueTools(visible) {
   const valid = new Set(visible.map(order => order.id));
   for (const id of markedOrders) if (!valid.has(id)) markedOrders.delete(id);
   get('queue-tools').hidden = !visible.length;
-  const compactShift = compactMode && !focusedOrder && !historyMode && !queue.hidden;
+  const compactShift = !focusedOrder && !historyMode && !queue.hidden;
   document.body.classList.toggle('compact-shift', compactShift);
   get('compact-sync').hidden = !compactShift && !document.body.classList.contains('packing-view');
-  get('expand-all').hidden = !compactMode;
   get('expand-all').textContent = expandEverything ? 'Collapse all' : 'Expand all';
-  get('sort-queue').setAttribute('aria-pressed', String(overdueFirst));
-  get('sort-queue').textContent = overdueFirst ? 'Overdue first' : 'Newest first';
   const banner = get('overdue-banner');
   const late = visible.filter(order => order.carryover && order.deliveryDay).sort((a, b) => a.deliveryDay.localeCompare(b.deliveryDay));
   banner.hidden = !late.length;
@@ -418,10 +410,7 @@ function renderQueueTools(visible) {
     const count = late.length;
     const sameDate = late.every(order => order.deliveryDay === oldest.deliveryDay);
     const when = (sameDate ? 'Due ' : 'Oldest due ') + readableDate(oldest.deliveryDay);
-    const all = count === visible.length && count > 1 ? 'All ' : '';
-    banner.textContent = compactMode ? count + ' overdue · ' + when :
-      all + labelForOrders(count) + (count === 1 ? ' is overdue. ' : ' are overdue. ') +
-      when + ', ' + daysPast(oldest) + (daysPast(oldest) === 1 ? ' day late.' : ' days late.');
+    banner.textContent = count + ' overdue · ' + when;
   }
   updateBulkBar();
 }
@@ -458,32 +447,20 @@ function groupingKey(order) {
   const address = String(order.address || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const name = displayName(order).trim().toLowerCase().replace(/\s+/g, ' ');
   // Never combine customers just because their name, phone or neighborhood matches.
-  return get('group-orders').checked && phone.length >= 7 && address && order.name ?
+  return phone.length >= 7 && address && order.name ?
     JSON.stringify([name, phone, address]) : order.id;
 }
 
 function renderLiveQueue(visible) {
   renderQueueTools(visible);
-  const list = overdueFirst ? visible : [...visible].sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
   const groups = new Map();
-  for (const order of list) {
+  for (const order of visible) {
     const key = groupingKey(order);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(order);
   }
-  const sets = [...groups.values()];
-  const shown = compactMode || expandEverything ? sets : sets.slice(0, visibleGroups);
-  orders.replaceChildren(...shown.map(rows => groupedCard(rows, compactMode && !expandEverything && !openGroups.has(rows[0].id))));
-  const left = sets.slice(shown.length).flat();
-  if (left.length) {
-    const more = element('div', '', 'show-more');
-    const copy = element('div');
-    copy.append(element('strong', labelForOrders(left.length).replace(' order', ' more order')),
-      element('span', (left.every(order => order.carryover) ? 'All overdue · ' : '') +
-        (get('group-orders').checked ? 'Grouped by customer' : 'Individual orders'), 'muted'));
-    more.append(copy, queueButton('Show', '', () => { visibleGroups = sets.length; renderBoard(); }));
-    orders.append(more);
-  }
+  orders.replaceChildren(...Array.from(groups.values(), rows =>
+    groupedCard(rows, !expandEverything && !openGroups.has(rows[0].id))));
 }
 
 function groupedCard(rows, compact) {
@@ -533,7 +510,7 @@ function groupedCard(rows, compact) {
     map.rel = 'noopener';
     heading.append(map);
   }
-  if (compactMode && !expandEverything) {
+  if (!expandEverything) {
     const collapse = queueButton('⌃', 'compact-disclosure', open);
     collapse.dataset.focus = 'disclosure';
     collapse.setAttribute('aria-label', 'Collapse ' + displayName(first));
@@ -867,19 +844,6 @@ async function sendPackedGroup(rows) {
   }
 }
 
-get('compact-mode').checked = compactMode;
-document.body.classList.toggle('compact-queue', compactMode);
-get('compact-mode').onchange = event => {
-  compactMode = event.target.checked;
-  try { localStorage.setItem('dispatch-compact', String(compactMode)); } catch {}
-  document.body.classList.toggle('compact-queue', compactMode);
-  expandEverything = false;
-  openGroups.clear();
-  get('staff-settings').open = false;
-  renderBoard();
-};
-get('group-orders').onchange = () => { visibleGroups = 1; openGroups.clear(); renderBoard(); };
-get('sort-queue').onclick = () => { overdueFirst = !overdueFirst; renderBoard(); };
 get('expand-all').onclick = () => { expandEverything = !expandEverything; openGroups.clear(); renderBoard(); };
 get('select-mode').onclick = () => { selectMode = !selectMode; markedOrders.clear(); renderBoard(); };
 const selectedOrders = () => activeNew.filter(row => markedOrders.has(row.id));
