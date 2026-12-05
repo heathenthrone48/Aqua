@@ -83,14 +83,6 @@
 
   <div class="container" id="order-screen">
     
-    <!-- Top revolving banner carousel -->
-    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg","images/banner-2.png"]'>
-      <div class="hero-carousel-track"></div>
-      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
-      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
-      <div class="hero-carousel-dots"></div>
-    </div>
-
     <a class="order-tracking-card" id="home-tracking" href="/track-order" hidden>
       <span class="tracking-card-top">
         <span class="tracking-card-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12v10H2zM14 9h4l4 4v2h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
@@ -101,6 +93,16 @@
         <span>Placed</span><span>Packed</span><span>On the way</span><span>Delivered</span>
       </span>
     </a>
+
+    <!-- Top revolving banner carousel -->
+    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg","images/banner-2.png"]'>
+      <div class="hero-carousel-track"></div>
+      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
+      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
+      <div class="hero-carousel-dots"></div>
+    </div>
+
+
     <!-- Quick Reorder Banner -->
     <div id="reorder-banner" class="reorder-banner hidden" hidden>
       <div class="reorder-info">
