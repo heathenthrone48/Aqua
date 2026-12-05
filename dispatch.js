@@ -86,7 +86,9 @@ function renderBoard() {
         byCustomer.get(key).push(order);
       }
       orders.replaceChildren(...Array.from(byCustomer.values(), packingCard));
-    } else orders.replaceChildren(...visible.map(orderCard));
+    } else orders.replaceChildren(...visible.map(order => orderStage(order) === 'out'
+      ? groupedCard([order], !focusedOrder && !openGroups.has(order.id), 'out')
+      : orderCard(order)));
   }
   if (!visible.length && viewError) orders.append(element('p', viewError, 'empty'));
   else if (!visible.length && lastSync) {
@@ -269,7 +271,7 @@ function orderCard(order) {
     if (info.open) expanded.add(order.id);
     else expanded.delete(order.id);
   };
-  const summary = element('summary', stage === 'out' ? 'Delivery address' : 'Address and contact');
+  const summary = element('summary', 'Address and contact');
   summary.dataset.focus = 'details';
   info.append(summary, element('p', order.address));
   const contact = element('div', '', 'actions contact-actions');
@@ -283,7 +285,7 @@ function orderCard(order) {
     contact.append(map);
   }
   if (/^\+?\d{5,20}$/.test(phone)) contact.append(actionLink('Call', 'tel:' + phone));
-  if (contact.childElementCount) (stage === 'out' ? card : info).append(contact);
+  if (contact.childElementCount) info.append(contact);
 
   const actions = element('div', '', 'actions order-actions');
   const addAction = (text, style, value, endpoint) => {
@@ -301,7 +303,6 @@ function orderCard(order) {
     addAction('Accept and pack', 'primary', 'accepted', 'decision');
     addAction('Decline', 'decline', 'declined', 'decision');
   } else if (stage === 'packing') addAction('Mark out for delivery', 'primary', 'out', 'stage');
-  else if (stage === 'out') addAction('Mark delivered', 'primary', 'done', 'stage');
   if (actions.childElementCount) card.append(actions);
   card.append(info);
   return card;
@@ -377,7 +378,6 @@ const displayName = order => order.name || 'Customer';
 const shortArea = address => String(address || '').split(',').map(part => part.trim())
   .filter(Boolean).slice(-3, -1).join(', ').replace(/\b\d{6}\b/g, '').trim();
 const dayNumber = day => Date.parse(day + 'T00:00:00Z') / 86_400_000;
-const daysPast = order => Math.max(0, dayNumber(today()) - dayNumber(order.deliveryDay)) || 0;
 const intPrice = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 const totalFor = rows => rows.reduce((acc, order) => acc + order.total, 0);
 const formatWindow = order => (order.window || '').replace(/^(?:Today - |Tomorrow - |\d{4}-\d{2}-\d{2} - )/, '')
@@ -435,7 +435,43 @@ function renderLiveQueue(visible) {
     groupedCard(rows, expandEverything === openGroups.has(rows[0].id))));
 }
 
-function groupedCard(rows, compact) {
+function customerHeading(rows) {
+  const first = rows[0];
+  const heading = element('div', '', 'group-heading');
+  const person = element('div', '', 'group-person');
+  person.append(element('h3', displayName(first)));
+  const area = shortArea(first.address);
+  if (area) person.append(element('p', area, 'muted'));
+  heading.append(person, element('strong', intPrice.format(totalFor(rows)), 'group-price'));
+  return heading;
+}
+
+function appendCustomerDetails(container, first) {
+  const contact = element('div', '', 'group-contact');
+  const phone = (first.phone || '').replace(/[^0-9+]/g, '');
+  if (/^\+?\d{5,20}$/.test(phone)) {
+    const call = contactIcon('Call', 'tel:' + phone, 'call');
+    call.append(element('span', 'Call'));
+    contact.append(call);
+  }
+  const location = Number.isFinite(first.latitude) && Number.isFinite(first.longitude) ?
+    first.latitude + ',' + first.longitude : first.address;
+  if (location) {
+    const map = contactIcon('Directions', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(location), 'maps');
+    map.target = '_blank';
+    map.rel = 'noopener';
+    map.append(element('span', 'Directions'));
+    contact.append(map);
+  }
+  if (contact.childElementCount) container.append(contact);
+  if (first.address) {
+    const address = element('div', '', 'group-address');
+    address.append(element('strong', 'Deliver to'), element('p', first.address));
+    container.append(address);
+  }
+}
+
+function groupedCard(rows, compact, stage = 'new') {
   const first = rows[0];
   const late = rows.filter(row => row.carryover && row.deliveryDay);
   const pending = rows.some(row => pendingOrders.has(row.id));
@@ -447,23 +483,23 @@ function groupedCard(rows, compact) {
     else openGroups.add(first.id);
     renderBoard();
   };
-  const heading = element('div', '', 'group-heading');
-  const person = element('div', '', 'group-person');
-  person.append(element('h3', displayName(first)));
-  const area = shortArea(first.address);
-  if (area) person.append(element('p', area, 'muted'));
-  const disclosure = queueButton('', 'compact-disclosure', toggle);
-  disclosure.dataset.focus = 'disclosure';
-  disclosure.setAttribute('aria-label', (compact ? 'Expand ' : 'Collapse ') + displayName(first));
-  disclosure.setAttribute('aria-expanded', String(!compact));
-  heading.append(person, element('strong', intPrice.format(totalFor(rows)), 'group-price'), disclosure);
+  const heading = customerHeading(rows);
+  if (!focusedOrder) {
+    const disclosure = queueButton('', 'compact-disclosure', toggle);
+    disclosure.dataset.focus = 'disclosure';
+    disclosure.setAttribute('aria-label', (compact ? 'Expand ' : 'Collapse ') + displayName(first));
+    disclosure.setAttribute('aria-expanded', String(!compact));
+    heading.append(disclosure);
+  }
   card.append(heading);
 
-  const tapTarget = compact ? card : heading;
-  tapTarget.classList.add('order-expand-target');
-  tapTarget.onclick = event => {
-    if (!event.target.closest('button, input, a, label, summary')) toggle();
-  };
+  if (!focusedOrder) {
+    const tapTarget = compact ? card : heading;
+    tapTarget.classList.add('order-expand-target');
+    tapTarget.onclick = event => {
+      if (!event.target.closest('button, input, a, label, summary')) toggle();
+    };
+  }
 
   const badges = element('div', '', 'order-badges');
   const dates = [...new Set(late.map(row => row.deliveryDay))].sort();
@@ -471,9 +507,12 @@ function groupedCard(rows, compact) {
   appendDeliverySlots(badges, rows);
   card.append(badges);
 
-  const accept = queueButton('Accept and pack', 'primary card-accept', () => showDecisionSheet(rows, 'accepted'));
-  accept.dataset.focus = 'quick-accept';
-  accept.disabled = pending || rows.length > 200;
+  const out = stage === 'out';
+  const action = out
+    ? queueButton('Mark delivered', 'primary card-accept', () => void updateOrder('stage', { orderId: first.id, stage: 'done' }))
+    : queueButton('Accept and pack', 'primary card-accept', () => showDecisionSheet(rows, 'accepted'));
+  action.dataset.focus = out ? 'done' : 'quick-accept';
+  action.disabled = pending || rows.length > 200;
   const actions = element('div', '', 'actions order-actions');
   if (!compact) {
     const lines = element('div', '', 'group-lines');
@@ -486,34 +525,15 @@ function groupedCard(rows, compact) {
       line.append(details, element('strong', price.format(order.total)));
       lines.append(line);
     }
-    const contact = element('div', '', 'group-contact');
-    const phone = (first.phone || '').replace(/[^0-9+]/g, '');
-    if (/^\+?\d{5,20}$/.test(phone)) {
-      const call = contactIcon('Call', 'tel:' + phone, 'call');
-      call.append(element('span', 'Call'));
-      contact.append(call);
-    }
-    const location = Number.isFinite(first.latitude) && Number.isFinite(first.longitude) ?
-      first.latitude + ',' + first.longitude : first.address;
-    if (location) {
-      const map = contactIcon('Directions', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(location), 'maps');
-      map.target = '_blank';
-      map.rel = 'noopener';
-      map.append(element('span', 'Directions'));
-      contact.append(map);
-    }
     card.append(lines);
-    if (contact.childElementCount) card.append(contact);
-    if (first.address) {
-      const address = element('div', '', 'group-address');
-      address.append(element('strong', 'Deliver to'), element('p', first.address));
-      card.append(address);
+    appendCustomerDetails(card, first);
+    if (!out) {
+      const decline = queueButton('Decline…', 'decline', () => showDecisionSheet(rows, 'declined'));
+      decline.disabled = pending || rows.length > 200;
+      actions.append(decline);
     }
-    const decline = queueButton('Decline…', 'decline', () => showDecisionSheet(rows, 'declined'));
-    decline.disabled = pending || rows.length > 200;
-    actions.append(decline);
   }
-  actions.append(accept);
+  actions.append(action);
   card.append(actions);
   return card;
 }
@@ -638,39 +658,16 @@ get('packing-undo').onclick = async () => {
 function packingCard(rows) {
   const first = rows[0], late = rows.filter(order => order.carryover);
   const items = rows.flatMap(order => order.items.map((item, index) => ({ order, item, index })));
-  const card = element('article', '', 'packing-card');
+  const card = element('article', '', 'group-card' + (late.length ? ' overdue-card' : ''));
   card.dataset.order = first.id;
+  const schedule = element('div', '', 'order-badges');
+  if (late.length) schedule.append(element('span', 'Overdue', 'warning-pill'));
+  appendDeliverySlots(schedule, rows);
   const progress = element('progress', '', 'pack-progress');
   progress.max = items.length || 1;
-  card.append(progress);
-  const body = element('div', '', 'packing-card-body');
-  const top = element('div', '', 'pack-top');
-  const person = element('div', '', 'group-person');
-  person.append(element('h3', displayName(first)), element('p', [
-    shortArea(first.address), labelForOrders(rows.length), price.format(totalFor(rows))
-  ].filter(Boolean).join(' · '), 'muted'));
-  top.append(person);
-  const phone = (first.phone || '').replace(/[^0-9+]/g, '');
-  if (/^\+?\d{5,20}$/.test(phone)) top.append(contactIcon('Call', 'tel:' + phone, 'call'));
-  const location = Number.isFinite(first.latitude) && Number.isFinite(first.longitude) ?
-    first.latitude + ',' + first.longitude : first.address;
-  if (location) {
-    const map = contactIcon('Maps', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(location), 'maps');
-    map.target = '_blank';
-    map.rel = 'noopener';
-    top.append(map);
-  }
-  const schedule = element('div', '', 'order-badges');
-  appendDeliverySlots(schedule, rows);
-  body.append(top, schedule);
-  const counts = element('div', '', 'pack-counts');
-  if (late.length) {
-    const days = Math.max(...late.map(daysPast));
-    counts.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
-  }
-  const countLabel = element('strong');
-  counts.append(countLabel);
-  body.append(counts, element('p', 'Tick each item as it is packed', 'pack-label'));
+  const countLabel = element('strong', '', 'pack-count');
+  card.append(customerHeading(rows), schedule, countLabel, progress);
+  const checklist = element('div', '', 'pack-checklist');
   const controls = [];
   for (const { order, item, index } of items) {
     const line = element('label', '', 'pack-line');
@@ -682,7 +679,7 @@ function packingCard(rows) {
     const copy = element('span');
     copy.append(element('strong', item.quantity + ' × ' + item.name), element('small', order.id));
     line.append(control, copy);
-    body.append(line);
+    checklist.append(line);
   }
   const action = queueButton('', 'primary packing-out', () => void sendPackedGroup(rows));
   action.dataset.focus = 'pack-out';
@@ -695,9 +692,20 @@ function packingCard(rows) {
   path.setAttribute('d', 'M2 5h12v10H2zM14 9h4l4 4v2h-8M6 17a2 2 0 1 0 0 .1Zm12 0a2 2 0 1 0 0 .1Z');
   icon.append(path);
   action.prepend(icon);
-  const help = element('p', '', 'pack-help muted');
-  body.append(action, help);
-  card.append(body);
+  card.append(checklist);
+  const details = element('details');
+  details.open = expanded.has(first.id) || Boolean(focusedOrder);
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    if (details.open) expanded.add(first.id);
+    else expanded.delete(first.id);
+  };
+  const summary = element('summary', 'Address and contact');
+  summary.dataset.focus = 'details';
+  details.append(summary);
+  appendCustomerDetails(details, first);
+  if (details.childElementCount > 1) card.append(details);
+  card.append(action);
   const paint = () => {
     let count = 0;
     for (const { order, index, line, control } of controls) {
@@ -717,8 +725,6 @@ function packingCard(rows) {
     actionLabel.textContent = missing || !items.length ? 'Pack all items to continue' :
       pending ? 'Saving packing…' : 'Mark out for delivery';
     action.disabled = Boolean(missing || !items.length || pending || rows.length > 200);
-    help.textContent = missing ? missing + (missing === 1 ? ' item left to pack' : ' items left to pack') :
-      items.length ? 'All items packed' : 'No items are available to pack';
   };
   packingControls.set(card, paint);
   paint();
