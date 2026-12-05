@@ -11,6 +11,36 @@
     declined: 'Order declined'
   };
 
+  const stages = ['received', 'packing', 'out', 'done'];
+  const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const displayDate = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+  function indiaDay(date) {
+    const parts = Object.fromEntries(dateFormatter.formatToParts(date).map(({ type, value }) => [type, value]));
+    return parts.year + '-' + parts.month + '-' + parts.day;
+  }
+  function schedule(order, now = new Date()) {
+    const window = order.deliveryWindow || '';
+    const explicit = /^(\d{4}-\d{2}-\d{2}) - /.exec(window)?.[1] ||
+      / - (\d{4}-\d{2}-\d{2}) \(IST\)$/.exec(window)?.[1];
+    const date = explicit || (Number.isFinite(order.createdAt) ? indiaDay(new Date(order.createdAt * 1000)) : '');
+    const today = indiaDay(now);
+    const tomorrow = indiaDay(new Date(now.getTime() + 86400000));
+    const time = window.replace(/^(?:(?:Today|Tomorrow|\d{4}-\d{2}-\d{2}) - )+/i, '')
+      .replace(/ - \d{4}-\d{2}-\d{2} \(IST\)$| \(IST\)$/g, '');
+    const day = date === today ? 'today' : date === tomorrow ? 'tomorrow' :
+      date && Number.isFinite(Date.parse(date)) ? displayDate.format(new Date(date + 'T12:00:00Z')) : '';
+    const slot = /^(Morning|Midday|Afternoon|Evening) \((.+)\)$/.exec(time);
+    const hours = slot?.[2].replace(/(\d) (AM|PM)–(\d[^ ]*) \2$/, '$1–$3 $2');
+    const asap = /^ASAP/i.test(time);
+    const arrival = order.status === 'out' && date >= today && Boolean(day);
+    return {
+      title: arrival ? 'Arriving ' + day : labels[order.status],
+      detail: slot ? slot[1] + ' slot · ' + hours : asap ? (order.status === 'out' ? '' : 'ASAP delivery') : time,
+      short: arrival ? ['Arriving ' + day, hours].filter(Boolean).join(' · ') :
+        [day && !asap ? day[0].toUpperCase() + day.slice(1) : '', hours || (asap ? 'ASAP delivery' : time)].filter(Boolean).join(' · ')
+    };
+  }
+
   function read() {
     try {
       const entry = JSON.parse(localStorage.getItem(storageKey));
@@ -28,6 +58,7 @@
   }
 
   window.neerbekuTracking = {
+    schedule,
     accountFinishedAt(order) {
       if (order.status !== 'done' && order.status !== 'declined') return null;
       const now = Date.now();
@@ -43,13 +74,13 @@
     remember(entry) {
       if (!sameOrder(read(), entry)) write({ ...entry, status: 'received' });
     },
-    recordStatus(entry, status) {
+    recordStatus(entry, status, deliveryWindow, createdAt) {
       const current = read();
       if (!sameOrder(current, entry) || !Object.hasOwn(labels, status)) return;
       const finishedAt = status === 'done' || status === 'declined'
         ? current.finishedAt || Date.now() : null;
-      if (current.status !== status || current.finishedAt !== finishedAt) {
-        write({ ...current, status, finishedAt });
+      if (current.status !== status || current.finishedAt !== finishedAt || current.deliveryWindow !== deliveryWindow || current.createdAt !== createdAt) {
+        write({ ...current, status, finishedAt, deliveryWindow, createdAt });
       }
     }
   };
@@ -57,6 +88,8 @@
   const card = document.getElementById('home-tracking');
   if (!card) return;
   const caption = document.getElementById('home-tracking-status');
+  const windowLabel = document.getElementById('home-tracking-window');
+  const steps = card.querySelector('.tracking-card-steps');
   let timer;
   let loading = false;
 
@@ -68,6 +101,15 @@
     if (entry.token) params.set('token', entry.token);
     card.href = '/track-order#' + params;
     caption.textContent = Object.hasOwn(labels, entry.status) ? labels[entry.status] : 'View order status';
+    windowLabel.textContent = schedule(entry).short;
+    windowLabel.hidden = !windowLabel.textContent;
+    const stage = stages.indexOf(entry.status);
+    steps.hidden = stage < 0;
+    Array.from(steps.children).forEach((step, index) => {
+      step.classList.toggle('complete', index < stage || entry.status === 'done');
+      if (index === stage) step.setAttribute('aria-current', 'step');
+      else step.removeAttribute('aria-current');
+    });
   }
 
   async function refresh() {
@@ -98,8 +140,8 @@
         try { localStorage.removeItem(storageKey); } catch {}
         show(null);
       } else if (response.ok) {
-        const { status } = await response.json();
-        window.neerbekuTracking.recordStatus(entry, status);
+        const { status, deliveryWindow, createdAt } = await response.json();
+        window.neerbekuTracking.recordStatus(entry, status, deliveryWindow, createdAt);
         show(read());
       }
     } catch {
