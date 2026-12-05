@@ -41,7 +41,21 @@ let compactMode = false;
 let recentAcceptance = null;
 let undoTimer;
 let undoPending = false;
-const packingPending = new Set();
+const packingPending = new Map();
+const packingControls = new WeakMap();
+let mutationVersion = 0;
+
+function showStage(stage) {
+  const changed = selectedStage !== stage;
+  if (changed) resetQueueSelection();
+  selectedStage = stage;
+  renderBoard();
+  if (changed && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    orders.getAnimations().forEach(animation => animation.cancel());
+    orders.animate([{ opacity: 0.65, transform: 'translateY(4px)' },
+      { opacity: 1, transform: 'translateY(0)' }], { duration: 150, easing: 'ease-out' });
+  }
+}
 try { compactMode = localStorage.getItem('dispatch-compact') === 'true'; } catch {}
 
 function orderStage(order) {
@@ -98,11 +112,7 @@ for (const [key, label] of stages) {
   button.type = 'button';
   button.dataset.stage = key;
   button.append(element('span', '0', 'stage-count'), element('span', label, 'stage-label'));
-  button.onclick = () => {
-    if (selectedStage !== key) resetQueueSelection();
-    selectedStage = key;
-    renderBoard();
-  };
+  button.onclick = () => showStage(key);
   get('stages').append(button);
 }
 let requestVersion = 0;
@@ -138,6 +148,8 @@ function showLogin(message) {
   sessionVersion++;
   requestVersion++;
   orderList = [];
+  packingPending.clear();
+  pendingOrders.clear();
   expanded.clear();
   resetQueueSelection();
   clearRecentAcceptance();
@@ -428,14 +440,17 @@ function updateBulkBar() {
     eligible > 200 ? 'Select up to 200' : 'Accept all ' + labelForOrders(eligible);
 }
 
-function markGroup(rows, checked) {
+function markGroup(rows, control) {
+  const checked = control.checked;
   selectMode = true;
   if (checked && markedOrders.size + rows.filter(row => !markedOrders.has(row.id)).length > 200) {
     status.textContent = 'Select at most 200 orders at once.';
   } else {
     for (const row of rows) checked ? markedOrders.add(row.id) : markedOrders.delete(row.id);
   }
-  renderBoard();
+  control.checked = rows.every(row => markedOrders.has(row.id));
+  control.indeterminate = !control.checked && rows.some(row => markedOrders.has(row.id));
+  updateBulkBar();
 }
 
 function groupingKey(order) {
@@ -483,7 +498,7 @@ function groupedCard(rows, compact) {
   checkbox.checked = rows.every(row => markedOrders.has(row.id));
   checkbox.indeterminate = !checkbox.checked && rows.some(row => markedOrders.has(row.id));
   checkbox.disabled = pending;
-  checkbox.onchange = () => markGroup(rows, checkbox.checked);
+  checkbox.onchange = () => markGroup(rows, checkbox);
   const person = element('div', '', 'group-person');
   const area = shortArea(first.address);
   person.append(element('h3', displayName(first)), element('p', [area, labelForOrders(rows.length)].filter(Boolean).join(' · '), 'muted'));
@@ -602,6 +617,9 @@ async function submitBatch(event) {
   if (!request) return;
   const reason = new FormData(event.currentTarget).get('decline-reason');
   const ids = request.rows.map(row => row.id);
+  const acceptedIds = new Set(ids);
+  const view = lastView;
+  const stage = selectedStage;
   const version = sessionVersion;
   get('decision-sheet').close();
   for (const id of ids) pendingOrders.add(id);
@@ -611,31 +629,37 @@ async function submitBatch(event) {
   try {
     const result = await api('/api/dispatch/batch-decision', { orderIds: ids, decision: request.decision, reason });
     if (version !== sessionVersion) return;
-    for (const id of ids) markedOrders.delete(id);
+    mutationVersion++;
+    for (const order of orderList) {
+      if (acceptedIds.has(order.id)) order.decision = request.decision;
+    }
+    for (const id of ids) {
+      markedOrders.delete(id);
+      pendingOrders.delete(id);
+    }
     if (!markedOrders.size) selectMode = false;
+    const goToPacking = request.decision === 'accepted' && !historyMode && !focusedOrder &&
+      lastView === view && selectedStage === stage;
     if (request.decision === 'declined') {
       status.textContent = 'Declined ' + labelForOrders(ids.length) + '.';
-    } else if (historyMode || focusedOrder) {
+    } else if (!goToPacking) {
       status.textContent = 'Moved ' + labelForOrders(ids.length) + ' to Packing.';
     } else {
       status.textContent = '';
-      selectedStage = 'packing';
       clearRecentAcceptance();
       if (result.receipt) {
-        recentAcceptance = { receipt: result.receipt, count: result.updated, expires: Date.now() + result.undoSeconds * 1000 };
+        recentAcceptance = { receipt: result.receipt, ids: acceptedIds, count: result.updated, expires: Date.now() + result.undoSeconds * 1000 };
         undoTimer = setTimeout(renderAcceptanceFeedback, result.undoSeconds * 1000);
       }
     }
-    await refresh();
+    showStage(goToPacking ? 'packing' : selectedStage);
+    void refresh();
   } catch (error) {
     if (version !== sessionVersion) return;
-    if (error.status === 409) {
-      await refresh();
-      if (version === sessionVersion) status.textContent = error.message;
-    } else handleError(error);
-  } finally {
     for (const id of ids) pendingOrders.delete(id);
-    if (version === sessionVersion) renderBoard();
+    renderBoard();
+    handleError(error);
+    if (error.status === 409) void refresh();
   }
 }
 
@@ -666,10 +690,14 @@ get('packing-undo').onclick = async () => {
   try {
     const result = await api('/api/dispatch/undo-accept', { receipt: current.receipt });
     if (version !== sessionVersion) return;
+    mutationVersion++;
+    for (const order of orderList) {
+      if (current.ids.has(order.id)) order.decision = null;
+    }
     if (current === recentAcceptance) clearRecentAcceptance();
-    selectedStage = 'new';
     status.textContent = 'Returned ' + labelForOrders(result.updated) + ' to New.';
-    await refresh();
+    showStage(selectedStage === 'packing' && !historyMode && !focusedOrder ? 'new' : selectedStage);
+    void refresh();
   } catch (error) {
     if (version !== sessionVersion) return;
     if (error.status === 409 && current === recentAcceptance) clearRecentAcceptance();
@@ -683,18 +711,11 @@ get('packing-undo').onclick = async () => {
 
 function packingCard(rows) {
   const first = rows[0], late = rows.filter(order => order.carryover);
-  const items = rows.flatMap(order => order.items.map((item, index) => ({
-    order, item, index, checked: (order.packed || []).includes(index)
-  })));
-  const count = items.filter(line => line.checked).length;
-  const missing = items.length - count;
-  const pending = rows.some(order => packingPending.has(order.id) || pendingOrders.has(order.id));
+  const items = rows.flatMap(order => order.items.map((item, index) => ({ order, item, index })));
   const card = element('article', '', 'packing-card');
   card.dataset.order = first.id;
   const progress = element('progress', '', 'pack-progress');
   progress.max = items.length || 1;
-  progress.value = count;
-  progress.setAttribute('aria-label', count + ' of ' + items.length + ' items packed');
   card.append(progress);
   const body = element('div', '', 'packing-card-body');
   const top = element('div', '', 'pack-top');
@@ -719,25 +740,26 @@ function packingCard(rows) {
     const days = Math.max(...late.map(daysPast));
     counts.append(element('span', 'Overdue · ' + days + (days === 1 ? ' day' : ' days'), 'warning-pill'));
   }
-  counts.append(element('strong', count + ' of ' + items.length + ' items packed'));
+  const countLabel = element('strong');
+  counts.append(countLabel);
   body.append(counts, element('p', 'Tick each item as it is packed', 'pack-label'));
-  for (const { order, item, index, checked } of items) {
-    const line = element('label', '', 'pack-line' + (checked ? ' packed' : ''));
+  const controls = [];
+  for (const { order, item, index } of items) {
+    const line = element('label', '', 'pack-line');
     const control = element('input');
     control.type = 'checkbox';
     control.dataset.focus = order.id + ':' + index;
-    control.checked = checked;
-    control.disabled = packingPending.has(order.id) || pendingOrders.has(order.id);
+    controls.push({ order, index, line, control });
     control.onchange = () => void savePackedItem(order.id, index, control.checked);
     const copy = element('span');
     copy.append(element('strong', item.quantity + ' × ' + item.name), element('small', order.id));
     line.append(control, copy);
     body.append(line);
   }
-  const action = queueButton(missing || !items.length ? 'Pack all items to continue' : 'Mark out for delivery',
-    'primary packing-out', () => void sendPackedGroup(rows));
+  const action = queueButton('', 'primary packing-out', () => void sendPackedGroup(rows));
   action.dataset.focus = 'pack-out';
-  action.disabled = Boolean(missing || !items.length || pending || rows.length > 200);
+  const actionLabel = element('span');
+  action.append(actionLabel);
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
@@ -745,34 +767,79 @@ function packingCard(rows) {
   path.setAttribute('d', 'M2 5h12v10H2zM14 9h4l4 4v2h-8M6 17a2 2 0 1 0 0 .1Zm12 0a2 2 0 1 0 0 .1Z');
   icon.append(path);
   action.prepend(icon);
-  body.append(action, element('p', missing ? missing + (missing === 1 ? ' item left to pack' : ' items left to pack') :
-    items.length ? 'All items packed' : 'No items are available to pack', 'pack-help muted'));
+  const help = element('p', '', 'pack-help muted');
+  body.append(action, help);
   card.append(body);
+  const paint = () => {
+    let count = 0;
+    for (const { order, index, line, control } of controls) {
+      const queued = packingPending.get(order.id);
+      const checked = queued?.get(index) ?? (order.packed || []).includes(index);
+      control.checked = checked;
+      control.disabled = pendingOrders.has(order.id);
+      line.classList.toggle('packed', checked);
+      if (checked) count++;
+    }
+    const missing = items.length - count;
+    const pending = rows.some(order => packingPending.has(order.id) || pendingOrders.has(order.id));
+    const label = count + ' of ' + items.length + ' items packed';
+    progress.value = count;
+    progress.setAttribute('aria-label', label);
+    countLabel.textContent = label;
+    actionLabel.textContent = missing || !items.length ? 'Pack all items to continue' :
+      pending ? 'Saving packing…' : 'Mark out for delivery';
+    action.disabled = Boolean(missing || !items.length || pending || rows.length > 200);
+    help.textContent = missing ? missing + (missing === 1 ? ' item left to pack' : ' items left to pack') :
+      items.length ? 'All items packed' : 'No items are available to pack';
+  };
+  packingControls.set(card, paint);
+  paint();
   return card;
 }
 
+function paintPackingItem(orderId, itemIndex) {
+  const control = orders.querySelector('[data-focus="' + orderId + ':' + itemIndex + '"]');
+  if (control) packingControls.get(control.closest('article'))?.();
+}
+
 async function savePackedItem(orderId, itemIndex, packed) {
-  if (packingPending.has(orderId) || pendingOrders.has(orderId)) return;
+  if (pendingOrders.has(orderId)) return;
   const version = sessionVersion;
-  packingPending.add(orderId);
-  renderBoard();
+  let queued = packingPending.get(orderId);
+  if (!queued) {
+    queued = new Map();
+    packingPending.set(orderId, queued);
+  }
+  const alreadySaving = queued.has(itemIndex);
+  queued.set(itemIndex, packed);
+  paintPackingItem(orderId, itemIndex);
+  if (alreadySaving) return;
+
   try {
-    const result = await api('/api/dispatch/pack-item', { orderId, itemIndex, packed });
-    if (version !== sessionVersion) return;
-    const current = orderList.find(order => order.id === orderId);
-    if (current) current.packed = result.packed;
-    if (recentAcceptance && packed) {
-      // The server also prevents Undo when anyone has started packing.
-      get('packing-undo').title = 'Undo is unavailable once packing starts';
-    }
-    await refresh();
+    let target;
+    do {
+      target = queued.get(itemIndex);
+      const result = await api('/api/dispatch/pack-item', { orderId, itemIndex, packed: target });
+      if (version !== sessionVersion) return;
+      mutationVersion++;
+      const current = orderList.find(order => order.id === orderId);
+      if (current) {
+        const confirmed = new Set(current.packed || []);
+        if (result.packed.includes(itemIndex)) confirmed.add(itemIndex);
+        else confirmed.delete(itemIndex);
+        current.packed = [...confirmed].sort((a, b) => a - b);
+      }
+    } while (queued.get(itemIndex) !== target);
   } catch (error) {
     if (version !== sessionVersion) return;
     handleError(error);
-    if (error.status === 409) await refresh();
+    if (!queue.hidden) void refresh();
   } finally {
-    packingPending.delete(orderId);
-    if (version === sessionVersion) renderBoard();
+    if (version === sessionVersion) {
+      queued.delete(itemIndex);
+      if (!queued.size) packingPending.delete(orderId);
+      paintPackingItem(orderId, itemIndex);
+    }
   }
 }
 
@@ -784,8 +851,12 @@ async function sendPackedGroup(rows) {
   try {
     const response = await api('/api/dispatch/packing-out', { orderIds });
     if (version !== sessionVersion) return;
+    mutationVersion++;
+    for (const order of orderList) {
+      if (orderIds.includes(order.id)) order.stage = 'out';
+    }
     status.textContent = 'Marked ' + labelForOrders(response.updated) + ' out for delivery.';
-    await refresh();
+    void refresh();
   } catch (error) {
     if (version !== sessionVersion) return;
     handleError(error);
@@ -868,6 +939,7 @@ function clearFocusedOrder() {
 async function refresh({ clear = false, quiet = false } = {}) {
   if (quiet && activeRefresh !== null) return;
   const version = ++requestVersion;
+  const revision = mutationVersion;
   const date = historyMode ? day.value : today();
   const id = focusedOrder;
   const view = id ? 'order:' + id : (historyMode ? 'placed:' : 'shift:') + date;
@@ -907,6 +979,7 @@ async function refresh({ clear = false, quiet = false } = {}) {
       } while (offset !== null);
     }
     if (version !== requestVersion) return;
+    if (revision !== mutationVersion) return;
     const changed = !lastSync || viewError || JSON.stringify(list) !== JSON.stringify(orderList);
     lastSync = new Date();
     viewError = '';
