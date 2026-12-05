@@ -16,7 +16,7 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
 <meta name="google-client-id" content="851382474898-i55srvunioh0mgc4gv46bgh0mbf2u73g.apps.googleusercontent.com"/>
-<link href="styles.css" rel="stylesheet"/>
+<link href="styles.css?v=compact-confirmation" rel="stylesheet"/>
 <link href="cart-design.css" rel="stylesheet"/><link rel="stylesheet" href="footer.css">
   <link rel="stylesheet" href="/order-tracking.css?v=1">
 </head>
@@ -263,47 +263,50 @@
 </dialog>
 <!-- PRODUCT DETAIL POPUP MODAL VIEW -->
 
-<!-- Thank You Screen -->
-<!-- Order Confirmation Screen -->
+<!-- Order confirmation -->
 <div class="container hidden" id="thankyou-screen">
-<div aria-live="polite" class="panel confirmation" role="status">
-<div aria-hidden="true" class="confirm-icon">
-<svg fill="none" height="28" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" viewbox="0 0 24 24" width="28"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
-</div>
-<h2>Order Confirmed</h2>
-<p class="confirm-lead">Thank you for your order. We have received it and will contact you shortly to confirm delivery.</p>
-<div class="confirm-ref">
-<span class="confirm-ref-label">Order Reference</span>
-<strong class="confirm-ref-code" id="order-ref-code">NEER-AQUA-0000</strong>
-<span class="confirm-ref-note">Please quote this reference when contacting us about your order.</span>
-</div>
-<a class="order-tracking-cta" id="confirm-tracking" href="/track-order" hidden>Track your order</a>
-<div class="confirm-summary confirm-summary-card">
-<div class="confirm-summary-top"><h3>Order summary</h3><span class="confirm-ready">Ready to order</span></div>
-<p class="confirm-payment-method">Payment method: Cash on delivery</p>
-<h4 class="confirm-section-title">Items</h4><div id="confirm-items"></div>
-<section class="confirm-exchange" id="confirm-exchange-section"><h4>↻ &nbsp;20L Jar Exchange</h4>
-<div class="confirm-breakdown-row"><span>New cans delivered</span><strong id="confirm-new-cans">0</strong></div>
-<div class="confirm-breakdown-row"><span>Empty jars exchanged</span><strong class="confirm-return-value" id="confirm-bisleri-returns">0 jars</strong></div>
-<div class="confirm-breakdown-row"><span>Additional jar deposit</span><strong id="confirm-additional-deposit">₹0.00</strong></div>
-<p class="confirm-exchange-note" id="confirm-exchange-note">Please hand over your empty jars to our delivery partner during delivery.</p></section>
-<section class="confirm-delivery-charges"><h4>Delivery charges</h4>
-<div class="confirm-breakdown-row"><span>Delivery fee</span><strong id="confirm-delivery-fee">₹0.00</strong></div>
-<div class="confirm-breakdown-row"><span>Handling fee</span><strong id="confirm-handling-fee">₹0.00</strong></div></section>
-<div class="confirm-price-card"><div class="confirm-breakdown-row"><span>Items subtotal</span><strong id="confirm-subtotal">₹0.00</strong></div>
-<div class="confirm-breakdown-row"><span>Additional charges</span><strong id="confirm-additional-charges">₹0.00</strong></div>
-<div class="confirm-total"><span>Total amount due</span><strong id="confirm-total">₹0.00</strong></div>
-<small>Inclusive of applicable charges</small></div></div>
-<dl class="confirm-details">
-<div><dt>Payment</dt><dd>Pay on delivery</dd></div>
-<div><dt>Delivery Window</dt><dd id="confirm-time">—</dd></div>
-<div><dt>Deliver To</dt><dd id="confirm-address">—</dd></div>
-<div><dt>Contact</dt><dd id="confirm-contact">—</dd></div>
-</dl>
+  <div class="panel confirmation">
+    <div class="confirm-heading" role="status">
+      <span class="confirm-icon" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </span>
+      <div>
+        <h2>Order confirmed</h2>
+        <p class="confirm-reference">Order <strong id="order-ref-code"></strong></p>
+      </div>
+    </div>
+    <a class="order-tracking-cta" id="confirm-tracking" href="/track-order" hidden>Track your order</a>
 
-<p class="confirm-help">Questions about your order? Call us on <a href="tel:+916364636093">+91 63646 36093</a>.</p>
-<button class="submit-btn confirm-btn" onclick="window.location.href='index.html'" type="button">Place Another Order</button>
-</div>
+    <section class="confirm-summary" aria-labelledby="confirm-summary-title">
+      <h3 id="confirm-summary-title">Order summary</h3>
+      <div id="confirm-items"></div>
+      <div class="confirm-total"><span>Total due</span><strong id="confirm-total"></strong></div>
+      <p class="confirm-payment">Cash on delivery</p>
+      <dl class="confirm-details">
+        <div><dt>Delivery window</dt><dd id="confirm-time">—</dd></div>
+        <div><dt>Delivery address</dt><dd id="confirm-address">—</dd></div>
+      </dl>
+      <details class="confirm-breakdown">
+        <summary>Fees and contact details</summary>
+        <div class="confirm-breakdown-row"><span>Items subtotal</span><strong id="confirm-subtotal"></strong></div>
+        <div class="confirm-breakdown-row"><span>Delivery fee</span><strong id="confirm-delivery-fee"></strong></div>
+        <div class="confirm-breakdown-row"><span>Handling fee</span><strong id="confirm-handling-fee"></strong></div>
+        <section id="confirm-exchange-section" hidden>
+          <div class="confirm-breakdown-row"><span>New cans delivered</span><strong id="confirm-new-cans"></strong></div>
+          <div class="confirm-breakdown-row"><span>Empty jars exchanged</span><strong id="confirm-bisleri-returns"></strong></div>
+          <div class="confirm-breakdown-row"><span>Refundable jar deposit</span><strong id="confirm-additional-deposit"></strong></div>
+          <p class="confirm-payment" id="confirm-exchange-note"></p>
+        </section>
+        <div class="confirm-breakdown-row"><span>Additional charges</span><strong id="confirm-additional-charges"></strong></div>
+        <div class="confirm-breakdown-row"><span>Contact</span><strong id="confirm-contact"></strong></div>
+      </details>
+    </section>
+
+    <div class="confirm-links">
+      <a href="tel:+916364636093">Call store</a>
+      <a href="/">Place another order</a>
+    </div>
+  </div>
 </div>
 <div class="cart-notice-backdrop" id="cart-requirements-notice" role="dialog" aria-modal="true" aria-labelledby="cart-notice-title" aria-describedby="cart-notice-description" hidden>
   <div class="cart-notice-card">

@@ -841,48 +841,36 @@
     }
 
     .hidden { display: none !important; }
-        /* Order confirmation */
-    .confirmation { max-width: 560px; margin: 0 auto; padding: 40px 28px; text-align: left; }
+    /* Order confirmation */
+    .confirmation { max-width: 560px; margin: 0 auto; padding: clamp(16px, 4vw, 26px); text-align: left; }
+    .confirm-heading { display: flex; align-items: center; gap: 12px; }
+    .confirm-heading h2 { font-size: clamp(1.2rem, 5vw, 1.5rem); line-height: 1.2; margin: 0; }
     .confirm-icon {
-      width: 52px; height: 52px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0;
-      margin-bottom: 18px;
+      display: grid; place-items: center; flex: 0 0 40px; height: 40px;
+      border-radius: 50%; background: #ecfdf5; color: #047857;
     }
-    .confirmation h2 { color: var(--text); font-size: 1.6rem; font-weight: 800; margin-bottom: 8px; }
-    .confirm-lead { color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 24px; }
-
-    .confirm-ref {
-      display: flex; flex-direction: column; gap: 4px;
-      padding: 16px 18px; margin-bottom: 24px;
-      background: rgba(255, 255, 255, 0.7);
-      border: 1px solid rgba(2, 132, 199, 0.25); border-left: 4px solid #0284c7;
-      border-radius: 10px;
+    .confirm-reference, .confirm-payment { color: var(--text-muted); font-size: .82rem; margin-top: 4px; }
+    .confirm-reference { overflow-wrap: anywhere; }
+    .confirm-summary { padding: 14px; border: 1px solid #dce9f3; border-radius: 14px; background: #fff; }
+    .confirm-summary h3 { margin: 0 0 4px; font-size: 1rem; }
+    .confirm-item, .confirm-total, .confirm-breakdown-row {
+      display: flex; justify-content: space-between; gap: 12px;
+      padding: 7px 0; font-size: .86rem; overflow-wrap: anywhere;
     }
-    .confirm-ref-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
-    .confirm-ref-code { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.04em; color: #0369a1; font-variant-numeric: tabular-nums; }
-    .confirm-ref-note { font-size: 0.8rem; color: var(--text-muted); }
-
-    .confirm-summary { margin-bottom: 8px; }
-    .confirm-summary h3 { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
-    .confirm-item, .confirm-total { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; font-size: 0.92rem; border-bottom: 1px solid rgba(15, 23, 42, 0.08); }
-    .confirm-item span:last-child { font-variant-numeric: tabular-nums; }
-    .confirm-total { border-bottom: 0; border-top: 2px solid rgba(15, 23, 42, 0.15); font-weight: 700; }
-    .confirm-total strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
-
-    .confirm-details { margin: 16px 0 24px; }
-    .confirm-details > div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(15, 23, 42, 0.08); font-size: 0.9rem; }
-    .confirm-details dt { color: var(--text-muted); font-weight: 600; }
-    .confirm-details dd { color: var(--text); overflow-wrap: anywhere; }
-
-    .confirm-help { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 20px; }
-    .confirm-help a { color: #0369a1; font-weight: 700; text-decoration: none; }
-    .confirm-help a:hover { text-decoration: underline; }
-    .confirm-btn { width: 100%; }
-    @media (max-width: 480px) {
-      .confirmation { padding: 28px 18px; }
-      .confirm-details > div { grid-template-columns: 1fr; gap: 2px; }
-    }
+    .confirm-item span:last-child, .confirm-total strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .confirm-total { border-top: 1px solid #dce9f3; font-weight: 800; }
+    .confirm-total strong { color: #0369a1; font-size: 1.05rem; }
+    .confirm-payment { margin-top: 0; }
+    .confirm-details { margin: 10px 0; padding-top: 8px; border-top: 1px solid #edf1f5; }
+    .confirm-details > div { margin: 0 0 6px; font-size: .85rem; }
+    .confirm-details dt { font-weight: 700; }
+    .confirm-details dd { margin: 1px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
+    .confirm-breakdown { border-top: 1px solid #edf1f5; }
+    .confirm-breakdown summary, .confirm-links a { color: #0369a1; font-size: .85rem; font-weight: 700; }
+    .confirm-breakdown summary { cursor: pointer; padding: 9px 0 0; }
+    .confirm-breakdown-row strong { text-align: right; }
+    .confirm-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; }
+    .confirm-links a { padding: 6px 0; }
 
     .site-footer {
       max-width: 860px;
@@ -1109,14 +1097,6 @@
 }
 
 
-/* Order confirmation summary styled like the compact NeerBeku order receipt. */
-.confirmation .confirm-summary-card{margin:20px 0 18px;padding:20px;border:1px solid #dce9f3;border-radius:16px;background:#fff;text-align:left}
-.confirm-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.confirm-summary-top h3{margin:0;color:#142f49;font-size:18px;font-weight:800;letter-spacing:0;text-transform:none}
-.confirm-ready{padding:5px 9px;border-radius:999px;background:#e8f8ee;color:#17804b;font-size:10px;font-weight:800;white-space:nowrap}.confirm-payment-method{margin:0 0 18px;color:#63778a;font-size:12px}
-.confirm-section-title,.confirm-exchange h4,.confirm-delivery-charges h4{margin:0 0 10px;color:#173b58;font-size:13px;font-weight:800}.confirm-summary-card .confirm-item{padding:10px 0;border-bottom:1px solid #edf1f5;font-size:13px;color:#172f45}.confirm-summary-card .confirm-item span:last-child{font-weight:800;white-space:nowrap}
-.confirm-exchange{margin:16px 0;padding:15px 0;border-top:1px solid #e8eef3;border-bottom:1px solid #e8eef3}.confirm-exchange h4{margin-bottom:12px}.confirm-breakdown-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:7px 0;color:#607184;font-size:12px;line-height:1.45}.confirm-breakdown-row strong{color:#182f43;font-size:13px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}.confirm-breakdown-row .confirm-return-value{color:#16a05a}.confirm-exchange-note{margin:8px 0 0;color:#68798a;font-size:11px;line-height:1.5}
-.confirm-delivery-charges{margin:16px 0}.confirm-delivery-charges h4{margin-bottom:8px}.confirm-price-card{margin-top:16px;padding:14px 15px;border-radius:13px;background:#eef7ff;color:#1b4568}.confirm-price-card .confirm-breakdown-row{color:#244d70}.confirm-price-card .confirm-breakdown-row strong{color:#244d70}.confirm-price-card .confirm-total{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:9px;padding:14px 0 4px;border-top:1px solid #cbddeb;border-bottom:0;color:#152b3d;font-size:13px;font-weight:800}.confirm-price-card .confirm-total strong{color:#0086c9;font-size:22px;font-weight:900;white-space:nowrap}.confirm-price-card>small{display:block;color:#718398;font-size:10px}
-@media(max-width:480px){.confirmation .confirm-summary-card{padding:15px 13px}.confirm-summary-top h3{font-size:16px}.confirm-price-card .confirm-total strong{font-size:20px}}
 
 
 /* Consistent NEERBEKU storefront product-card typography */
