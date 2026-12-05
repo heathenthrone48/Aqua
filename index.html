@@ -50,7 +50,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="cart-design.css">
 <link rel="stylesheet" href="footer.css">
-  <link rel="stylesheet" href="/order-tracking.css?v=1">
+  <link rel="stylesheet" href="/order-tracking.css?v=3">
 </head>
 <body class="shop-page">
 
@@ -92,9 +92,14 @@
     </div>
 
     <a class="order-tracking-card" id="home-tracking" href="/track-order" hidden>
-      <span class="order-tracking-dot" aria-hidden="true"></span>
-      <span><strong>Track your order</strong><small id="home-tracking-status">Checking order status…</small></span>
-      <span class="order-tracking-chevron" aria-hidden="true"></span>
+      <span class="tracking-card-top">
+        <span class="tracking-card-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12v10H2zM14 9h4l4 4v2h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
+        <span class="tracking-card-copy"><strong id="home-tracking-status">Order received</strong><small id="home-tracking-window"></small></span>
+        <span class="tracking-card-link">Track <span aria-hidden="true">›</span></span>
+      </span>
+      <span class="tracking-card-steps" aria-label="Order progress">
+        <span>Placed</span><span>Packed</span><span>On the way</span><span>Delivered</span>
+      </span>
     </a>
     <!-- Quick Reorder Banner -->
     <div id="reorder-banner" class="reorder-banner hidden" hidden>
@@ -601,7 +606,7 @@
 </footer>
 
   <script src="catalog.js"></script>
-  <script src="/order-tracking.js?v=2"></script>
+  <script src="/order-tracking.js?v=3"></script>
   <script src="app.js?v=order-tracking-3"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="location-picker.js"></script>
