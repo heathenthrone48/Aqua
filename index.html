@@ -50,6 +50,7 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="cart-design.css">
 <link rel="stylesheet" href="footer.css">
+  <link rel="stylesheet" href="/order-tracking.css?v=1">
 </head>
 <body class="shop-page">
 
@@ -82,6 +83,19 @@
 
   <div class="container" id="order-screen">
     
+    <!-- Top revolving banner carousel -->
+    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg","images/banner-2.png"]'>
+      <div class="hero-carousel-track"></div>
+      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
+      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
+      <div class="hero-carousel-dots"></div>
+    </div>
+
+    <a class="order-tracking-card" id="home-tracking" href="/track-order" hidden>
+      <span class="order-tracking-dot" aria-hidden="true"></span>
+      <span><strong>Track your order</strong><small id="home-tracking-status">Checking order status…</small></span>
+      <span class="order-tracking-chevron" aria-hidden="true"></span>
+    </a>
     <!-- Quick Reorder Banner -->
     <div id="reorder-banner" class="reorder-banner hidden" hidden>
       <div class="reorder-info">
@@ -93,14 +107,6 @@
         </div>
       </div>
       <button type="button" class="reorder-btn" onclick="executeQuickReorder()">⚡ One-Click Reorder</button>
-    </div>
-
-    <!-- Top revolving banner carousel -->
-    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg","images/banner-2.png"]'>
-      <div class="hero-carousel-track"></div>
-      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
-      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
-      <div class="hero-carousel-dots"></div>
     </div>
 
     <section class="seo-intro" aria-labelledby="seo-main-heading">
@@ -594,7 +600,8 @@
 </footer>
 
   <script src="catalog.js"></script>
-  <script src="app.js"></script>
+  <script src="/order-tracking.js?v=1"></script>
+  <script src="app.js?v=order-tracking-2"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="location-picker.js"></script>
   <!-- Testing Staging Deployement env -->
