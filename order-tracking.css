@@ -43,3 +43,12 @@
   outline: 2px solid #126653;
   outline-offset: 3px;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .order-tracking-card:has(.tracking-card-steps [aria-current="step"]:not(:last-child)) {
+    animation: tracking-card-pulse 1.5s ease-in-out 3;
+  }
+}
+@keyframes tracking-card-pulse {
+  50% { transform: scale(1.015); box-shadow: 0 0 0 3px #abd2f5, 0 7px 20px #274f7b26; }
+}
