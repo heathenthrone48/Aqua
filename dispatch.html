@@ -11,8 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/dispatch.css?v=dispatch-tap-1">
-  <script src="/dispatch.js?v=dispatch-motion-1" defer></script>
+  <link rel="stylesheet" href="/dispatch.css?v=compact-only-1">
+  <script src="/dispatch.js?v=compact-only-1" defer></script>
   <script src="/dispatch-native.js?v=dispatch-motion-1" defer></script>
 </head>
 <body>
@@ -30,7 +30,6 @@
           <button id="dispatch-alerts-test" type="button" hidden>Send test alert</button>
           <p id="dispatch-alerts-result" class="muted" role="status"></p>
         </section>
-        <label class="mode-setting"><input id="compact-mode" type="checkbox"> Compact layout</label>
         <button id="install" hidden>Install app</button>
         <button id="logout" type="button">Sign out</button>
       </div>
@@ -62,9 +61,7 @@
       </div>
       <div class="queue-lane">
       <div id="queue-tools" class="queue-tools" hidden>
-        <button id="sort-queue" type="button" aria-pressed="true">☷ &nbsp;Overdue first</button>
-        <label id="group-toggle"><input id="group-orders" type="checkbox" checked> Group by customer</label>
-        <button id="expand-all" type="button" hidden>Expand all</button>
+        <button id="expand-all" type="button">Expand all</button>
       </div>
       <p id="overdue-banner" class="overdue-banner" hidden></p>
       </div>
