@@ -13,3 +13,9 @@ before testing the new decline sheet. Existing individual decisions remain
 compatible. For local checks, run `node tests/dispatch-shift.workerd.mjs` after
 installing repository dependencies. This is a hosted redesign; it does not
 require a new Android APK.
+
+For the Packing screen, also apply `migrations/0011_dispatch_packing.sql`
+after 0010 and before merging. Packing checks are shared between staff, and
+the app moves a group to Out only once every line across its orders is packed.
+After acceptance, Undo is offered for 30 seconds and the server protects orders
+that have already started packing or advanced. This update is hosted.
