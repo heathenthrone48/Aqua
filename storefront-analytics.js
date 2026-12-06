@@ -25,11 +25,18 @@
     document.head.append(tag);
   }
 
-  const footer = document.querySelector('footer') || document.body;
-  const settings = document.createElement('details');
-  settings.className = 'analytics-settings';
-  const label = document.createElement('summary');
-  label.textContent = 'Analytics preferences';
+  const settings = document.getElementById('analytics-preferences');
+  window.addEventListener('storage', event => {
+    if (event.key === preference && event.newValue !== 'yes') {
+      window['ga-disable-' + id] = true;
+    }
+  });
+  if (!settings && choice === 'yes') {
+    startAnalytics();
+    return;
+  }
+  if (!settings && choice === 'no') return;
+
   const panel = document.createElement('div');
   panel.className = 'analytics-choice';
   const message = document.createElement('p');
@@ -41,23 +48,27 @@
     button.type = 'button';
     button.textContent = title;
     button.addEventListener('click', () => {
-      choice = value;
       try { localStorage.setItem(preference, value); } catch {}
-      if (value === 'yes') startAnalytics();
-      else window['ga-disable-' + id] = true;
-      panel.classList.remove('analytics-prompt');
-      settings.open = false;
-      label.focus();
+      if (settings) {
+        const status = settings.querySelector('[role="status"]');
+        status.textContent = value === 'yes' ? 'Analytics allowed.' : 'Analytics turned off.';
+      } else {
+        panel.remove();
+        if (value === 'yes') startAnalytics();
+      }
     });
     buttons.append(button);
   }
 
   panel.append(message, buttons);
-  settings.append(label, panel);
-  footer.append(settings);
-  if (choice === 'yes') startAnalytics();
-  if (choice !== 'yes' && choice !== 'no') {
-    settings.open = true;
+  if (settings) {
+    settings.append(panel);
+    const status = settings.querySelector('[role="status"]');
+    status.textContent = choice === 'yes' ? 'Analytics allowed.' : 'Analytics off.';
+  } else {
     panel.classList.add('analytics-prompt');
+    panel.setAttribute('aria-label', 'Analytics cookies');
+    panel.setAttribute('role', 'region');
+    document.body.append(panel);
   }
 })();
