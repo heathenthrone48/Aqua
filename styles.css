@@ -1385,3 +1385,38 @@
   .shop-page .seo-support-copy h2 { font-size: 1rem; }
   .shop-page .seo-support-copy p { font-size: .84rem; line-height: 1.6; }
 }
+
+.analytics-settings {
+  margin: 12px auto;
+  padding-inline: 16px;
+  max-width: 720px;
+  color: #334155;
+  font-size: .85rem;
+}
+.analytics-settings summary { cursor: pointer; }
+.analytics-choice { padding: 12px 0; }
+.analytics-choice.analytics-prompt {
+  position: fixed;
+  inset: auto 12px max(12px, env(safe-area-inset-bottom));
+  z-index: 300;
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 14px;
+  color: #0f172a;
+  background: #fff;
+  border: 1px solid #cfe7f3;
+  border-radius: 14px;
+  box-shadow: 0 4px 24px #0f172a26;
+}
+.analytics-choice div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.analytics-choice button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #cfe7f3;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
