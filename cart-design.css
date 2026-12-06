@@ -1153,9 +1153,10 @@ body.cart-page{color:#20384d}
   font-weight: 750;
   line-height: 1.35;
 }
-.cart-bulk-deal {
-  display: block;
-  margin: 7px 0 9px;
+.cart-page .cart-bulk-deal {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  margin: 2px 0;
   padding: 8px 10px;
   border-radius: 10px;
   background: #eaf8f0;
