@@ -555,8 +555,10 @@ document.addEventListener('deliverylocationchange', () => {
       const offer = document.getElementById('bulk-savings-banner');
       if (!offer) return;
 
+      document.getElementById('bulk-savings-headline').textContent =
+        `Bulk deal · Save up to ₹${BULK_DISCOUNT_PER_UNIT} each`;
       document.getElementById('bulk-savings-summary').textContent =
-        `Buy ${BULK_DISCOUNT_MIN_QTY}+ of the same eligible product and save up to ₹${BULK_DISCOUNT_PER_UNIT} each.`;
+        `Buy ${BULK_DISCOUNT_MIN_QTY}+ of the same eligible product`;
       const exceptions = Object.entries(BULK_DISCOUNT_BY_PRODUCT)
         .map(([name, discount]) => `${name} (₹${discount} off each)`).join(' and ');
       document.getElementById('bulk-savings-details').textContent =

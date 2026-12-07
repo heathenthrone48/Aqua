@@ -1179,38 +1179,65 @@ body.cart-page{color:#20384d}
   z-index: 3;
   pointer-events: none;
 }
-.bulk-savings-copy { flex: 1; }
 .bulk-savings-banner {
-  margin: 0 0 14px;
-  border: 1px solid #cce9d5;
-  border-radius: 14px;
-  background: #eaf8ee;
-  color: #15583b;
+  margin: 0 0 16px;
+  border: 1px solid #197461;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #0b493d, #176b58);
+  color: #fff;
+  box-shadow: 0 4px 12px rgb(11 73 61 / 18%);
 }
 .bulk-savings-banner[hidden] { display: none; }
 .bulk-savings-banner summary {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 9px 13px;
+  gap: 10px;
+  min-height: 60px;
+  padding: 9px 12px;
   list-style: none;
   cursor: pointer;
 }
 .bulk-savings-banner summary::-webkit-details-marker { display: none; }
-.bulk-savings-banner summary:focus-visible { outline: 2px solid #17613c; outline-offset: -3px; border-radius: 14px; }
-.bulk-savings-banner strong, .bulk-savings-banner small { display: block; }
-.bulk-savings-banner strong { font-size: .9rem; }
-.bulk-savings-banner small, .bulk-savings-banner p { font-size: .78rem; line-height: 1.45; }
-.bulk-savings-banner p { margin: 0; padding: 0 13px 10px; }
+.bulk-savings-banner summary:focus-visible {
+  outline: 2px solid #ccf8de;
+  outline-offset: -4px;
+  border-radius: 15px;
+}
+.bulk-savings-banner .bulk-offer-icon {
+  width: 36px;
+  height: 36px;
+  font-size: 1.05rem;
+}
+.bulk-savings-copy strong, .bulk-savings-copy small { display: block; }
+.bulk-savings-copy strong { font-size: 1rem; line-height: 1.25; }
+.bulk-savings-copy small, .bulk-savings-banner p {
+  color: #d6f7e7;
+  font-size: .8rem;
+  line-height: 1.4;
+}
+.bulk-savings-copy small { margin-top: 3px; }
+.bulk-savings-banner p {
+  margin: 0 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid rgb(255 255 255 / 28%);
+}
 .bulk-savings-chevron {
-  flex: 0 0 8px;
-  height: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 14%);
+}
+.bulk-savings-chevron::before {
+  content: "";
+  width: 7px;
+  height: 7px;
   border-right: 2px solid currentColor;
   border-bottom: 2px solid currentColor;
-  transform: rotate(45deg);
-  margin: -4px 3px 0 0;
+  transform: translateY(-2px) rotate(45deg);
 }
-.bulk-savings-banner[open] .bulk-savings-chevron { transform: rotate(225deg); margin-top: 4px; }
+.bulk-savings-banner[open] .bulk-savings-chevron::before {
+  transform: translateY(2px) rotate(225deg);
+}
