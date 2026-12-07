@@ -1159,25 +1159,27 @@ body.cart-page{color:#20384d}
 }
 
 
-.shop-page .water-card .water-price-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  min-width: 0;
-  max-width: 100%;
-}
-.shop-page .water-card .bulk-price-note {
-  display: inline-block;
-  margin: 3px 0 0 4px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: #e4f6e9;
+.bulk-offer-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: #d7f6e1;
   color: #17613c;
-  font-size: .66rem;
-  font-weight: 750;
-  line-height: 1.4;
-  white-space: nowrap;
+  font-size: .8rem;
+  font-weight: 800;
+  line-height: 1;
 }
+.product-image-carousel > .bulk-offer-icon {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 3;
+  pointer-events: none;
+}
+.bulk-savings-copy { flex: 1; }
 .bulk-savings-banner {
   margin: 0 0 14px;
   border: 1px solid #cce9d5;
