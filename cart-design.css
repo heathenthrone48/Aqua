@@ -1145,14 +1145,6 @@ body.cart-page{color:#20384d}
 
 
 /* Bulk-buy offer labels */
-.bulk-price-note {
-  display: block;
-  margin-top: 7px;
-  color: #087eaf;
-  font-size: 12px;
-  font-weight: 750;
-  line-height: 1.35;
-}
 .cart-page .cart-bulk-deal {
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
@@ -1167,8 +1159,6 @@ body.cart-page{color:#20384d}
 }
 
 
-/* Match the staging product-card offer layout on the live storefront:
-   keep the price on its own line and the bulk offer directly underneath. */
 .shop-page .water-card .water-price-block {
   display: flex;
   flex-wrap: wrap;
@@ -1177,21 +1167,48 @@ body.cart-page{color:#20384d}
   max-width: 100%;
 }
 .shop-page .water-card .bulk-price-note {
-  display: block;
-  flex: 0 0 100%;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  margin: 8px 0 0;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  color: #20364d;
-  font-size: 14px;
-  font-weight: 500;
+  display: inline-block;
+  margin: 3px 0 0 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #e4f6e9;
+  color: #17613c;
+  font-size: .66rem;
+  font-weight: 750;
   line-height: 1.4;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: normal;
+  white-space: nowrap;
 }
+.bulk-savings-banner {
+  margin: 0 0 14px;
+  border: 1px solid #cce9d5;
+  border-radius: 14px;
+  background: #eaf8ee;
+  color: #15583b;
+}
+.bulk-savings-banner[hidden] { display: none; }
+.bulk-savings-banner summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 9px 13px;
+  list-style: none;
+  cursor: pointer;
+}
+.bulk-savings-banner summary::-webkit-details-marker { display: none; }
+.bulk-savings-banner summary:focus-visible { outline: 2px solid #17613c; outline-offset: -3px; border-radius: 14px; }
+.bulk-savings-banner strong, .bulk-savings-banner small { display: block; }
+.bulk-savings-banner strong { font-size: .9rem; }
+.bulk-savings-banner small, .bulk-savings-banner p { font-size: .78rem; line-height: 1.45; }
+.bulk-savings-banner p { margin: 0; padding: 0 13px 10px; }
+.bulk-savings-chevron {
+  flex: 0 0 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  margin: -4px 3px 0 0;
+}
+.bulk-savings-banner[open] .bulk-savings-chevron { transform: rotate(225deg); margin-top: 4px; }

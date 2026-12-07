@@ -48,7 +48,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="cart-design.css">
+  <link rel="stylesheet" href="cart-design.css?v=bulk-banner">
 <link rel="stylesheet" href="footer.css?v=tap-highlight">
   <link rel="stylesheet" href="/order-tracking.css?v=4">
 </head>
@@ -137,6 +137,14 @@
           </button>
         </div>
       </div>
+
+      <details class="bulk-savings-banner" id="bulk-savings-banner" hidden>
+        <summary>
+          <span><strong>Bulk savings</strong><small id="bulk-savings-summary"></small></span>
+          <span class="bulk-savings-chevron" aria-hidden="true"></span>
+        </summary>
+        <p id="bulk-savings-details"></p>
+      </details>
 
       <div class="water-grid">
 
@@ -609,7 +617,7 @@
 
   <script src="catalog.js"></script>
   <script src="/order-tracking.js?v=3"></script>
-  <script src="app.js?v=order-tracking-3"></script>
+  <script src="app.js?v=bulk-banner"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="location-picker.js"></script>
   <!-- Testing Staging Deployement env -->
