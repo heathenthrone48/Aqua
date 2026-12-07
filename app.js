@@ -248,6 +248,9 @@ document.addEventListener('deliverylocationchange', () => {
       buttonEl.classList.add('active');
       document.querySelectorAll('.category-tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab === buttonEl)));
 
+      const offer = document.getElementById('bulk-savings-banner');
+      if (offer) offer.hidden = category === 'accessories';
+
       document.querySelectorAll('.water-card').forEach(card => {
         if (category === 'all' || card.dataset.category === category) {
           card.classList.remove('is-hidden');
@@ -548,16 +551,29 @@ document.addEventListener('deliverylocationchange', () => {
       return BULK_DISCOUNT_PRODUCTS.has(name) && quantity >= BULK_DISCOUNT_MIN_QTY
         ? Math.max(0, basePrice - getBulkDiscount(name)) : basePrice;
     }
-    function updateBulkPriceNotes() {
+    function initBulkSavingsBanner() {
+      const offer = document.getElementById('bulk-savings-banner');
+      if (!offer) return;
+
+      document.getElementById('bulk-savings-summary').textContent =
+        `Buy ${BULK_DISCOUNT_MIN_QTY}+ of the same eligible product and save up to ₹${BULK_DISCOUNT_PER_UNIT} each.`;
+      const exceptions = Object.entries(BULK_DISCOUNT_BY_PRODUCT)
+        .map(([name, discount]) => `${name} (₹${discount} off each)`).join(' and ');
+      document.getElementById('bulk-savings-details').textContent =
+        `Look for the Bulk deal badge. Save ₹${BULK_DISCOUNT_PER_UNIT} each on eligible products, except ${exceptions}. The discount applies automatically in the cart.`;
+
       document.querySelectorAll('.water-card').forEach(card => {
-        if (!BULK_DISCOUNT_PRODUCTS.has(card.dataset.name) || card.querySelector('.bulk-price-note')) return;
-        const note = document.createElement('small');
-        note.className = 'bulk-price-note';
-        note.textContent = 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(card.dataset.name) + ' on each!';
-        card.querySelector('.water-price-block')?.appendChild(note);
+        if (!BULK_DISCOUNT_PRODUCTS.has(card.dataset.name)) return;
+        const badge = document.createElement('small');
+        badge.className = 'bulk-price-note';
+        badge.textContent = 'Bulk deal';
+        badge.title = `Save ₹${getBulkDiscount(card.dataset.name)} each when you buy ${BULK_DISCOUNT_MIN_QTY} or more`;
+        const price = card.querySelector('.water-price-block');
+        if (price) price.append(badge);
       });
+      offer.hidden = false;
     }
-    updateBulkPriceNotes();
+    initBulkSavingsBanner();
     function normalizeCart(value) {
       const clean = {};
       if (!value || typeof value !== 'object') return clean;
