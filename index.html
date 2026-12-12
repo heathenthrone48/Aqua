@@ -7,6 +7,7 @@
   <meta name="description" content="Order Bisleri 20L water cans and packaged drinking water bottles online in Bommasandra, Bangalore. Convenient home and office delivery with NeerBeku">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://neerbeku.com/">
+  <link rel="preload" as="image" href="images/banner-1.jpg.webp" fetchpriority="high">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NeerBeku">
   <meta property="og:title" content="NeerBeku | Water Delivery in Bommasandra">
@@ -97,7 +98,16 @@
 
     <!-- Top revolving banner carousel -->
     <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg.webp","images/banner-2.png.webp"]'>
-      <div class="hero-carousel-track"></div>
+      <div class="hero-carousel-track">
+        <div class="hero-carousel-slide">
+          <img src="images/banner-1.jpg.webp"
+               alt="NeerBeku drinking water delivery in Bommasandra"
+               loading="eager"
+               fetchpriority="high"
+               decoding="async"
+               onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image 1</div>';">
+        </div>
+      </div>
       <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
       <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
       <div class="hero-carousel-dots"></div>
