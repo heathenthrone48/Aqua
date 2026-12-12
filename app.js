@@ -297,14 +297,25 @@ document.addEventListener('deliverylocationchange', () => {
 
       if (!images.length) return;
 
-      track.innerHTML = images.map((src, index) => `
-        <div class="hero-carousel-slide">
-          <img src="${escapeHtml(src)}"
-               alt="NeerBeku banner ${index + 1}"
-               loading="${index === 0 ? 'eager' : 'lazy'}"
-               onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image ${index + 1}</div>';">
-        </div>
-      `).join('');
+      // Reuse the first banner already present in HTML so the browser can
+      // discover and prioritise the LCP image before JavaScript executes.
+      const firstSlide = track.querySelector('.hero-carousel-slide');
+      const firstImage = firstSlide ? firstSlide.querySelector('img') : null;
+
+      if (firstImage) {
+        firstImage.src = images[0];
+        firstImage.alt = 'NeerBeku banner 1';
+        firstImage.loading = 'eager';
+        firstImage.fetchPriority = 'high';
+        firstImage.decoding = 'async';
+      } else {
+        track.innerHTML = `<div class="hero-carousel-slide"><img src="${escapeHtml(images[0])}" alt="NeerBeku banner 1" loading="eager" fetchpriority="high" decoding="async"></div>`;
+      }
+
+      track.insertAdjacentHTML('beforeend', images.slice(1).map((src, offset) => {
+        const index = offset + 1;
+        return `<div class="hero-carousel-slide"><img src="${escapeHtml(src)}" alt="NeerBeku banner ${index + 1}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image ${index + 1}</div>'; "></div>`;
+      }).join(''));
 
       dots.innerHTML = images.map((_, index) => `
         <button type="button"
