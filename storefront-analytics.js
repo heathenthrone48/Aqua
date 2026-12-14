@@ -40,7 +40,7 @@
   const panel = document.createElement('div');
   panel.className = 'analytics-choice';
   const message = document.createElement('p');
-  message.textContent = 'With your permission, we use analytics cookies to understand how people use NeerBeku and improve the website.';
+  message.textContent = 'Optional analytics cookies help us see which pages people use and where we can make ordering easier.';
 
   const buttons = document.createElement('div');
   for (const [value, title] of [['no', 'Decline'], ['yes', 'Allow analytics']]) {
@@ -69,7 +69,7 @@
     panel.classList.add('analytics-prompt');
     const heading = document.createElement('h2');
     heading.id = 'analytics-prompt-title';
-    heading.textContent = 'Your cookie choices';
+    heading.textContent = 'Help improve NeerBeku';
     panel.prepend(heading);
     panel.setAttribute('aria-labelledby', heading.id);
     panel.setAttribute('role', 'region');

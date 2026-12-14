@@ -1403,8 +1403,9 @@
   margin-inline: auto;
   padding: 8px 12px;
   color: #334155;
-  background: #fff;
+  background: #f5faff;
   border: 1px solid #cfe1ef;
+  border-top: 3px solid #087bc1;
   border-radius: 12px;
   box-shadow: 0 2px 10px #0f172a14;
   font-size: .85rem;
@@ -1413,7 +1414,7 @@
 .analytics-prompt h2 {
   margin: 0 0 3px;
   color: #12365b;
-  font-size: .95rem;
+  font-size: 1rem;
   font-weight: 800;
   line-height: 1.3;
 }
