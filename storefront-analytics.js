@@ -40,7 +40,7 @@
   const panel = document.createElement('div');
   panel.className = 'analytics-choice';
   const message = document.createElement('p');
-  message.textContent = 'Allow analytics cookies to help us understand visits to NeerBeku?';
+  message.textContent = 'Optional analytics cookies help us understand how the NeerBeku website is used so we can improve it.';
 
   const buttons = document.createElement('div');
   for (const [value, title] of [['no', 'Decline'], ['yes', 'Allow analytics']]) {
