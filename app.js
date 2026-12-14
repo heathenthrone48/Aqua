@@ -367,7 +367,7 @@ document.addEventListener('deliverylocationchange', () => {
           <div class="product-image-slide">
             <img src="${escapeHtml(src)}"
                  alt="${escapeHtml(productTitle)} product photo ${index + 1}"
-                 loading="${index === 0 ? 'eager' : 'lazy'}"
+                 loading="lazy"
                  onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;color:var(--text-muted);font-size:.78rem;padding:20px;text-align:center;&quot;>Image unavailable</div>';">
           </div>
         `).join('');
