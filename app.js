@@ -275,6 +275,7 @@ document.addEventListener('deliverylocationchange', () => {
           <img src="${escapeHtml(src)}"
                alt="NeerBeku banner ${index + 1}"
                loading="${index === 0 ? 'eager' : 'lazy'}"
+               fetchpriority="${index === 0 ? 'high' : 'low'}"
                onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image ${index + 1}</div>';">
         </div>
       `).join('');
@@ -328,7 +329,7 @@ document.addEventListener('deliverylocationchange', () => {
       heroTimer = setInterval(() => {
         const carousel = document.getElementById('heroCarousel');
         const index = parseInt(carousel.dataset.index || '0', 10);
-        renderHeroSlide(index + 1);
+        if (isNextSlideReady(carousel, index)) renderHeroSlide(index + 1);
       }, 4000);
     }
 
@@ -340,10 +341,18 @@ document.addEventListener('deliverylocationchange', () => {
       startHeroAutoPlay();
     }
 
+    function isNextSlideReady(carousel, index) {
+      const track = carousel.querySelector('.hero-carousel-track, .product-image-track');
+      const nextSlide = track.children[(index + 1) % track.children.length];
+      const nextImage = nextSlide?.querySelector('img');
+      // Failed images are replaced by the existing fallback content.
+      return !!nextSlide && (!nextImage || (nextImage.complete && nextImage.naturalWidth > 0));
+    }
+
     const productTimers = new Map();
 
     function initProductCarousels() {
-      document.querySelectorAll('.product-image-carousel').forEach(carousel => {
+      document.querySelectorAll('.product-image-carousel').forEach((carousel, cardIndex) => {
         const images = JSON.parse(carousel.dataset.images || '[]');
         const productTitle = carousel.closest('.water-card')?.querySelector('.water-title')?.textContent.trim() || 'Packaged drinking water';
         const track = carousel.querySelector('.product-image-track');
@@ -367,7 +376,8 @@ document.addEventListener('deliverylocationchange', () => {
           <div class="product-image-slide">
             <img src="${escapeHtml(src)}"
                  alt="${escapeHtml(productTitle)} product photo ${index + 1}"
-                 loading="lazy"
+                 loading="${cardIndex < 2 && index === 0 ? 'eager' : 'lazy'}"
+                 fetchpriority="${cardIndex < 2 && index === 0 ? 'auto' : 'low'}"
                  onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;color:var(--text-muted);font-size:.78rem;padding:20px;text-align:center;&quot;>Image unavailable</div>';">
           </div>
         `).join('');
@@ -463,7 +473,7 @@ document.addEventListener('deliverylocationchange', () => {
       stopProductAutoPlay(carousel);
       const timer = setInterval(() => {
         const { images, index } = getCarouselData(carousel);
-        if (images.length > 1) {
+        if (images.length > 1 && isNextSlideReady(carousel, index)) {
           renderCarousel(carousel, index + 1);
         }
       }, 3500);
