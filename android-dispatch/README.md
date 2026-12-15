@@ -19,3 +19,17 @@ after 0010 and before merging. Packing checks are shared between staff, and
 the app moves a group to Out only once every line across its orders is packed.
 After acceptance, Undo is offered for 30 seconds and the server protects orders
 that have already started packing or advanced. This update is hosted.
+
+
+## Build the side-by-side Android release
+
+The regular build keeps its existing app ID and launcher name. Build **NeerBeku Dispatch Next** from this directory with JDK 17, Android SDK 35 and Gradle 8.9:
+
+```sh
+gradle --no-daemon :app:assembleRelease -PdispatchSideBySide=true
+```
+
+1. Register `com.neerbeku.team.dispatch.nativepush.next` as a new Android app in the existing NeerBeku Dispatch Firebase project. Use a `google-services.json` containing the new registration at `app/google-services.json` before building. Keep the existing Firebase registrations and backend credentials in place.
+2. Align the unsigned release APK with Android SDK Build Tools and sign it with your dedicated release keystore using `apksigner`. Back up that keystore, alias and passwords in storage you control. Reuse the same key and increment the version code for future Next releases.
+3. Verify the signed APK with `apksigner verify --print-certs`. For verified Custom Tabs, add an entry for the new app ID and its signing certificate SHA-256 to `.well-known/assetlinks.json`, preserving the existing entries.
+4. Install Next on one phone alongside the existing app. Sign into both, confirm that both show the same dispatch queue and verify native notifications on each before distributing Next. With notifications enabled in both apps, the same phone can receive two alerts for one order. Both apps act on the same live order, so only process it once.
