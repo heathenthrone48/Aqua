@@ -665,6 +665,35 @@ const insertNumberedOrder = `
   )
   RETURNING order_id`;
 
+const MAX_OPEN_ORDERS_PER_PHONE = 3;
+const phoneDigits = phone => String(phone).replace(/\D/g, "").slice(-10);
+
+// Slows down fake orders without asking real customers to do anything extra.
+async function orderLimitError(request, order, env) {
+  // Cloudflare keeps this short-lived count; no address is stored by the store.
+  const visitor = request.headers.get("CF-Connecting-IP");
+  if (env.ORDER_LIMITER && visitor) {
+    try {
+      const { success } = await env.ORDER_LIMITER.limit({ key: visitor });
+      if (!success) return json({ error: "Too many orders at once. Please wait a minute and try again." }, 429);
+    } catch (error) {
+      // A limiter fault must never stop a real order.
+      console.error("Order limiter failed", { error: error?.name });
+    }
+  }
+  const phone = phoneDigits(order.phone);
+  if (!/^[6-9]\d{9}$/.test(phone)) return json({ error: "Please enter a valid 10-digit Indian mobile number." }, 400);
+  const { open } = await env.DB.prepare(`
+    SELECT COUNT(*) AS open FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+    WHERE o.created_at >= ?
+      AND substr(replace(replace(replace(replace(replace(o.phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), -10) = ?
+      AND (d.decision IS NULL OR (d.decision = 'accepted' AND COALESCE(d.fulfillment_stage, 'packing') <> 'done'))`)
+    .bind(Math.floor(Date.now() / 1000) - 86400, phone).first();
+  return open >= MAX_OPEN_ORDERS_PER_PHONE
+    ? json({ error: `You already have ${open} orders on the way. Please call us on 63646 36093 to add more.` }, 429)
+    : null;
+}
+
 function normalizeOrder(data) {
   const orderId = String(data.orderId || data.orderID || "").trim();
   const name = String(data.name || "").trim();
@@ -1194,6 +1223,8 @@ export default {
         };
         const existing = await lookupExisting();
         if (existing) return duplicateOrder(existing);
+        const limitError = await orderLimitError(request, order, env);
+        if (limitError) return limitError;
         const pricingError = await validateOrderPricing(order, totalAmount, env);
         if (pricingError) return pricingError;
         const now = Math.floor(Date.now() / 1000);

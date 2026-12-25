@@ -9,6 +9,9 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  "ratelimits": [
+    { "name": "ORDER_LIMITER", "namespace_id": "7301", "simple": { "limit": 5, "period": 60 } }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
@@ -22,6 +25,9 @@
       "secrets": { "required": ["ORS_API_KEY"] },
       "workers_dev": true,
       "routes": [],
+      "ratelimits": [
+        { "name": "ORDER_LIMITER", "namespace_id": "7302", "simple": { "limit": 5, "period": 60 } }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
