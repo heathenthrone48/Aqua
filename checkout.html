@@ -16,7 +16,7 @@
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
 <meta name="google-client-id" content="851382474898-i55srvunioh0mgc4gv46bgh0mbf2u73g.apps.googleusercontent.com"/>
-<link href="styles.css?v=keep-ready" rel="stylesheet"/>
+<link href="styles.css?v=confirm-whatsapp" rel="stylesheet"/>
 <link href="cart-design.css" rel="stylesheet"/><link rel="stylesheet" href="footer.css?v=tap-highlight">
   <link rel="stylesheet" href="/order-tracking.css?v=1">
 </head>
@@ -304,6 +304,12 @@
     </div>
   </div>
 </div>
+<dialog class="cart-notice-card confirm-whatsapp" id="confirm-whatsapp" aria-labelledby="confirm-whatsapp-title">
+  <h2 id="confirm-whatsapp-title">Please confirm this order</h2>
+  <p id="confirm-whatsapp-text"></p>
+  <a class="cart-notice-confirm" id="confirm-whatsapp-link" target="_blank" rel="noopener noreferrer">Confirm on WhatsApp</a>
+  <form method="dialog"><button class="confirm-whatsapp-back">Back to checkout</button></form>
+</dialog>
 <div class="cart-notice-backdrop" id="cart-requirements-notice" role="dialog" aria-modal="true" aria-labelledby="cart-notice-title" aria-describedby="cart-notice-description" hidden>
   <div class="cart-notice-card">
     <button class="cart-notice-close" type="button" aria-label="Close" onclick="closeCartRequirementsNotice()"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
@@ -349,7 +355,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="location-picker.js"></script>
 <script src="/order-tracking.js?v=2"></script>
-  <script src="app.js?v=keep-ready"></script>
+  <script src="app.js?v=confirm-whatsapp"></script>
 <!-- Testing Staging Deployement env -->
 </body>
 </html>

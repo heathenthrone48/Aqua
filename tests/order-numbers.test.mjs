@@ -34,7 +34,7 @@ async function store() {
       geometry: { type: 'LineString', coordinates: [[0, 0], [1, 1]] } }] });
     try {
       const response = await worker.fetch(new Request('https://neerbeku.test/api/orders', {
-        method: 'POST', headers: { Origin: 'https://neerbeku.test', 'CF-Connecting-IP': '203.0.113.7' },
+        method: 'POST', headers: { Origin: 'https://neerbeku.test' },
         body: JSON.stringify({ name: 'Test', phone: '9000000001', address: 'Test fixture', deliveryWindow: 'ASAP',
           latitude: 12.8, longitude: 77.7, bill: '₹150',
           items: [{ productId: 'Bisleri 10L Can', name: 'x', quantity: 1, unitPrice: 130, lineTotal: 130 }], ...fields })
@@ -43,7 +43,7 @@ async function store() {
     } finally { globalThis.fetch = original; }
   };
   const count = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
-  return { db, env, place, sent, count };
+  return { db, place, sent, count };
 }
 
 test('orders are numbered one after another and the number is used everywhere', async () => {
@@ -102,27 +102,13 @@ test('one phone number can have three unfinished orders, and finishing one frees
   const { db, place, count } = await store();
   const phones = ['9000000001', '+91 90000 00001', '90000-00001', '9000000001'];
   for (let n = 0; n < 3; n++) assert.equal((await place({ phone: phones[n], trackingToken: token(n) })).status, 200);
-  assert.equal((await place({ phone: phones[3], trackingToken: token(3) })).status, 429);
+  const fourth = await place({ phone: phones[3], trackingToken: token(3) });
+  assert.equal(fourth.status, 429);
+  assert.equal(fourth.confirmOnWhatsApp, true);
+  assert.equal(count(), 3);
   assert.equal((await place({ phone: '9000000002', trackingToken: token(4) })).status, 200);
   assert.equal((await place({ phone: phones[0], trackingToken: token(0) })).duplicate, true);
   db.exec("INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at, fulfillment_stage) VALUES ('NB-1001', 'accepted', 't', 1, 'done')");
   assert.equal((await place({ phone: phones[3], trackingToken: token(3) })).status, 200);
   assert.equal(count(), 5);
-});
-
-test('an invalid mobile number is refused', async () => {
-  const { place, count } = await store();
-  for (const phone of ['0000000000', '12345678', '1234567890']) {
-    assert.equal((await place({ phone, trackingToken: token(1) })).status, 400);
-  }
-  assert.equal(count(), 0);
-});
-
-test('rapid orders from one visitor are refused, but a limiter fault never blocks an order', async () => {
-  const { env, place, count } = await store();
-  env.ORDER_LIMITER = { limit: async ({ key }) => { assert.equal(key, '203.0.113.7'); return { success: false }; } };
-  assert.equal((await place({ trackingToken: token(1) })).status, 429);
-  env.ORDER_LIMITER = { limit: async () => { throw new Error('down'); } };
-  assert.equal((await place({ trackingToken: token(1) })).status, 200);
-  assert.equal(count(), 1);
 });

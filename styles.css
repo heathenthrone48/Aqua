@@ -867,6 +867,11 @@
     .confirm-call { display: grid; place-items: center; min-height: 44px; margin-top: 8px; color: #0369a1; font-size: 15px; font-weight: 700; text-decoration: none; }
     .confirm-button:focus-visible, .confirm-call:focus-visible { outline: 3px solid #001f4d; outline-offset: 2px; }
     #thankyou-screen [hidden] { display: none; }
+    .confirm-whatsapp { margin: auto; border: 0; }
+    .confirm-whatsapp::backdrop { background: rgba(11, 29, 47, .48); }
+    .confirm-whatsapp .cart-notice-confirm { display: grid; place-items: center; min-height: 50px; margin-top: 20px; background: #0f7a3d; text-align: center; text-decoration: none; }
+    .confirm-whatsapp .cart-notice-confirm:hover { background: #0b6131; }
+    .confirm-whatsapp-back { width: 100%; min-height: 46px; margin-top: 6px; border: 0; background: none; color: #0369a1; font-size: 15px; font-weight: 700; cursor: pointer; }
     @media (max-width: 560px) {
       #thankyou-screen { padding: 0; }
       .confirmation { border-radius: 0; }
