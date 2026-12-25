@@ -842,35 +842,35 @@
 
     .hidden { display: none !important; }
     /* Order confirmation */
-    .confirmation { max-width: 560px; margin: 0 auto; padding: clamp(16px, 4vw, 26px); text-align: left; }
-    .confirm-heading { display: flex; align-items: center; gap: 12px; }
-    .confirm-heading h2 { font-size: clamp(1.2rem, 5vw, 1.5rem); line-height: 1.2; margin: 0; }
-    .confirm-icon {
-      display: grid; place-items: center; flex: 0 0 40px; height: 40px;
-      border-radius: 50%; background: #ecfdf5; color: #047857;
+    #thankyou-screen { max-width: 520px; padding: 20px 0 32px; }
+    .confirmation { overflow: hidden; border-radius: 24px; background: #fff; color: #001f4d; text-align: left; }
+    .confirm-top { padding: 28px 12px 0; background: #cdebfc; }
+    .confirm-top > :not(.confirm-ready) { margin-left: 8px; margin-right: 8px; }
+    .confirm-reference { display: flex; align-items: center; gap: 10px; color: #002f73; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+    .confirm-reference svg { flex: none; }
+    .confirm-top h1 { margin-top: 14px; color: #002f73; font-size: clamp(1.75rem, 8.7vw, 2.25rem); line-height: 1.1; font-weight: 800; letter-spacing: -.025em; text-wrap: balance; }
+    .confirm-lead { margin-top: 12px; font-size: 15px; line-height: 1.5; }
+    .confirm-ready { position: relative; z-index: 1; margin-top: 24px; padding: 4px 20px; border-radius: 20px; background: #fff; }
+    .confirm-ready-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 8px; padding: 20px 0; }
+    .confirm-ready-row + .confirm-ready-row { border-top: 1px solid #d5e1ec; }
+    .confirm-ready-row p { margin-top: 6px; color: #475569; font-size: 15px; line-height: 1.45; }
+    .confirm-ready-row img { width: 72px; height: 92px; object-fit: contain; }
+    .confirm-cash { display: block; font-size: clamp(2.4rem, 13vw, 3.25rem); line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .confirm-jar-count { display: block; font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; }
+    .confirm-wave { display: block; width: 100%; height: 100px; margin-top: -24px; }
+    .confirm-bottom { padding: 14px 20px 20px; }
+    .confirm-details { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px 16px; margin-bottom: 26px; font-size: 15px; line-height: 1.45; }
+    .confirm-details dt { color: #475569; }
+    .confirm-details dd { overflow-wrap: anywhere; }
+    .confirm-button { display: grid; place-items: center; min-height: 52px; margin-top: 10px; border: 1.5px solid #8cb9d6; border-radius: 27px; color: #0369a1; font-size: 16px; font-weight: 700; text-decoration: none; }
+    .confirm-button-primary { border-color: #0369a1; background: #0369a1; color: #fff; }
+    .confirm-call { display: grid; place-items: center; min-height: 44px; margin-top: 8px; color: #0369a1; font-size: 15px; font-weight: 700; text-decoration: none; }
+    .confirm-button:focus-visible, .confirm-call:focus-visible { outline: 3px solid #001f4d; outline-offset: 2px; }
+    #thankyou-screen [hidden] { display: none; }
+    @media (max-width: 560px) {
+      #thankyou-screen { padding: 0; }
+      .confirmation { border-radius: 0; }
     }
-    .confirm-reference, .confirm-payment { color: var(--text-muted); font-size: .82rem; margin-top: 4px; }
-    .confirm-reference { overflow-wrap: anywhere; }
-    .confirm-summary { padding: 14px; border: 1px solid #dce9f3; border-radius: 14px; background: #fff; }
-    .confirm-summary h3 { margin: 0 0 4px; font-size: 1rem; }
-    .confirm-item, .confirm-total, .confirm-breakdown-row {
-      display: flex; justify-content: space-between; gap: 12px;
-      padding: 7px 0; font-size: .86rem; overflow-wrap: anywhere;
-    }
-    .confirm-item span:last-child, .confirm-total strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .confirm-total { border-top: 1px solid #dce9f3; font-weight: 800; }
-    .confirm-total strong { color: #0369a1; font-size: 1.05rem; }
-    .confirm-payment { margin-top: 0; }
-    .confirm-details { margin: 10px 0; padding-top: 8px; border-top: 1px solid #edf1f5; }
-    .confirm-details > div { margin: 0 0 6px; font-size: .85rem; }
-    .confirm-details dt { font-weight: 700; }
-    .confirm-details dd { margin: 1px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
-    .confirm-breakdown { border-top: 1px solid #edf1f5; }
-    .confirm-breakdown summary, .confirm-links a { color: #0369a1; font-size: .85rem; font-weight: 700; }
-    .confirm-breakdown summary { cursor: pointer; padding: 9px 0 0; }
-    .confirm-breakdown-row strong { text-align: right; }
-    .confirm-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; }
-    .confirm-links a { padding: 6px 0; }
 
     .site-footer {
       max-width: 860px;

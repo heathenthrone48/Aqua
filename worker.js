@@ -648,6 +648,23 @@ async function dispatchApi(request, env, url, ctx) {
   return json({ error: "Not found" }, 404);
 }
 
+// The server numbers orders NB-1001, NB-1002, ... Picking the number and saving
+// the order is one statement, so two orders can never share a number. The
+// tracking hash identifies one checkout attempt, so a retry saves nothing new.
+const insertNumberedOrder = `
+  WITH next AS (
+    SELECT 'NB-' || (COALESCE(MAX(CAST(substr(order_id, 4) AS INTEGER)), 1000) + 1) AS id
+    FROM orders WHERE order_id >= 'NB-0' AND order_id < 'NB-:'
+      AND substr(order_id, 4) NOT GLOB '*[^0-9]*'
+  )
+  INSERT INTO orders
+    (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
+  SELECT next.id, ?1, ?2, ?3, ?4, ?5, ?6, ?7, json_set(?8, '$.orderId', next.id), 'pending'
+  FROM next WHERE NOT EXISTS (
+    SELECT 1 FROM orders WHERE created_at >= ?1 - 172800 AND json_extract(order_json, '$.trackingHash') = ?9
+  )
+  RETURNING order_id`;
+
 function normalizeOrder(data) {
   const orderId = String(data.orderId || data.orderID || "").trim();
   const name = String(data.name || "").trim();
@@ -657,7 +674,9 @@ function normalizeOrder(data) {
   const items = Array.isArray(data.items) ? data.items : [];
   const totalAmount = Number(String(data.bill || "").replace(/[^0-9.-]/g, ""));
 
-  if (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || !name || name.length > 120 ||
+  // Checkout no longer sends a number. Pages opened before that change still do,
+  // but they may not claim one from the server's own NB-1001 sequence.
+  if ((orderId && (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || /^NB-\d+$/.test(orderId))) || !name || name.length > 120 ||
       !/^[+0-9().\-\s]{6,32}$/.test(phone) || !address || address.length > 600 ||
       !deliveryWindow || deliveryWindow.length > 160 || !items.length || items.length > 50 ||
       !Number.isFinite(totalAmount) || totalAmount < 0 || totalAmount > 1e7) {
@@ -1157,26 +1176,39 @@ export default {
         const trackingOwner = trackingUser?.google_sub || null;
         const trackingHash = typeof data.trackingToken === "string" && trackingTokenPattern.test(data.trackingToken)
           ? await sha256Hex(data.trackingToken) : null;
-        const lookupExisting = () => env.DB.prepare("SELECT telegram_status, order_json FROM orders WHERE order_id = ?")
-          .bind(order.orderId).first();
-        const duplicateOrder = existing => json({ success: true, saved: true, duplicate: true,
-          telegramSent: existing.telegram_status === "sent", orderId: order.orderId,
-          trackingAvailable: accountOwnsOrder(existing, trackingUser) || matchesTrackingHash(existing, trackingHash),
-          trackingAccount: accountOwnsOrder(existing, trackingUser) });
+        if (!order.orderId && !trackingHash) return json({ error: "Please refresh the page and place your order again." }, 400);
+        const lookupExisting = () => order.orderId
+          ? env.DB.prepare("SELECT order_id, telegram_status, order_json FROM orders WHERE order_id = ?").bind(order.orderId).first()
+          : env.DB.prepare(`SELECT order_id, telegram_status, order_json FROM orders
+              WHERE created_at >= ? AND json_extract(order_json, '$.trackingHash') = ? LIMIT 1`)
+            .bind(Math.floor(Date.now() / 1000) - 172800, trackingHash).first();
+        const duplicateOrder = existing => {
+          // The same number from a different checkout is a clash, not a retry.
+          // Never tell that customer their order was saved.
+          if (!matchesTrackingHash(existing, trackingHash)) {
+            return json({ error: "Your order was not placed yet. Please refresh the page and try again." }, 409);
+          }
+          return json({ success: true, saved: true, duplicate: true,
+            telegramSent: existing.telegram_status === "sent", orderId: existing.order_id,
+            trackingAvailable: true, trackingAccount: accountOwnsOrder(existing, trackingUser) });
+        };
         const existing = await lookupExisting();
         if (existing) return duplicateOrder(existing);
         const pricingError = await validateOrderPricing(order, totalAmount, env);
         if (pricingError) return pricingError;
         const now = Math.floor(Date.now() / 1000);
-        const inserted = await env.DB.prepare(`INSERT INTO orders
-          (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-          ON CONFLICT(order_id) DO NOTHING`)
-          .bind(order.orderId, now, order.name, order.phone, order.address,
-            JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow,
-            JSON.stringify({ ...order, trackingHash, trackingOwner })).run();
+        const values = [now, order.name, order.phone, order.address,
+          JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow,
+          JSON.stringify({ ...order, trackingHash, trackingOwner })];
+        const inserted = order.orderId
+          ? await env.DB.prepare(`INSERT INTO orders
+              (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+              ON CONFLICT(order_id) DO NOTHING RETURNING order_id`).bind(order.orderId, ...values).first()
+          : await env.DB.prepare(insertNumberedOrder).bind(...values, trackingHash).first();
 
-        if (!inserted.meta?.changes) {
+        if (inserted) order.orderId = inserted.order_id;
+        else {
           const existing = await lookupExisting();
           if (!existing) return json({ error: "Could not confirm that the order was saved. Please contact the store before retrying." }, 503);
           return duplicateOrder(existing);

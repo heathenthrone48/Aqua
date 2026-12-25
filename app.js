@@ -960,45 +960,36 @@ document.addEventListener('deliverylocationchange', () => {
       }[char]));
     }
 
-    function generateMemorableOrderId() {
-      const words = ['AQUA', 'BLUE', 'PURE', 'FLOW', 'DROP', 'SPLASH', 'WAVE', 'RIVER', 'CLEAR'];
-      const randomWord = words[Math.floor(Math.random() * words.length)];
-      const randomNumber = Math.floor(1000 + Math.random() * 9000);
-      return `NEER-${randomWord}-${randomNumber}`;
+    // "Tomorrow - Morning (8 AM–11 AM) - 2026-12-05 (IST)" becomes "Tomorrow, 8 AM–11 AM".
+    function friendlyDeliveryWindow(value) {
+      const text = String(value || '').replace(/ \(IST\)$/, '').replace(/ - \d{4}-\d{2}-\d{2}$/, '');
+      const slot = text.match(/^(Today|Tomorrow|\d{4}-\d{2}-\d{2}) - (?:[^(]*\(([^)]+)\)|(.+))$/);
+      if (!slot) return text.replace(/^ASAP - Within/, 'ASAP, within').replace(/^ASAP - /, 'ASAP, ');
+      const day = /^\d/.test(slot[1])
+        ? new Date(slot[1] + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+        : slot[1];
+      return day + ', ' + (slot[2] || slot[3]);
     }
 
-        function renderConfirmation(order) {
-      const rows = order.items.map(item => {
-        const row = document.createElement('div');
-        row.className = 'confirm-item';
-        const label = document.createElement('span');
-        label.textContent = `${item.name} × ${item.qty}`;
-        const amount = document.createElement('span');
-        amount.textContent = `₹${(item.price * item.qty).toFixed(2)}`;
-        row.append(label, amount);
-        return row;
-      });
-      document.getElementById('confirm-items').replaceChildren(...rows);
-      const breakdown = calculateOrderTotals(order.items, order.distanceKm);
-      const bisleriQty = order.items.find(item => item.name === BISLERI_20L_NAME)?.qty || 0;
-      const returnedContainers = Math.min(bisleriQty, Number(order.bisleriReturnedContainers ?? breakdown.returnedContainers) || 0);
-      const additionalJarDeposit = Math.max(0, breakdown.containerDeposit - returnedContainers * BISLERI_CONTAINER_DEPOSIT);
-      const additionalCharges = additionalJarDeposit + breakdown.deliveryFee + breakdown.handlingFee;
-      document.getElementById('confirm-subtotal').textContent = '₹' + breakdown.productSubtotal.toFixed(2);
-      document.getElementById('confirm-new-cans').textContent = String(bisleriQty);
-      document.getElementById('confirm-bisleri-returns').textContent = returnedContainers + (returnedContainers === 1 ? ' jar' : ' jars');
-      document.getElementById('confirm-additional-deposit').textContent = '₹' + additionalJarDeposit.toFixed(2);
-      document.getElementById('confirm-exchange-section').hidden = bisleriQty === 0;
-      document.getElementById('confirm-exchange-note').textContent = returnedContainers > 0
-        ? 'Please hand over your empty Bisleri 20L jars to our delivery partner during delivery.'
-        : 'A refundable ₹150 container deposit applies to each new Bisleri 20L can.';
-      document.getElementById('confirm-delivery-fee').textContent = formatDeliveryFee(breakdown.deliveryFee);
-      document.getElementById('confirm-handling-fee').textContent = '₹' + breakdown.handlingFee.toFixed(2);
-      document.getElementById('confirm-additional-charges').textContent = '₹' + additionalCharges.toFixed(2);
-      document.getElementById('confirm-total').textContent = order.total;
-      document.getElementById('confirm-time').textContent = order.time;
+    // Fees are itemised at checkout. This screen shows only what to have ready.
+    function renderConfirmation(order) {
+      const { containerDeposit, returnedContainers, returnCredit } = calculateOrderTotals(order.items);
+      const depositDue = containerDeposit - returnCredit;
+      document.getElementById('confirm-total').textContent = order.total.replace(/\.00$/, '');
+      const depositNote = document.getElementById('confirm-deposit-note');
+      depositNote.hidden = depositDue <= 0;
+      depositNote.textContent = `Includes a refundable ₹${depositDue} jar deposit.`;
+      document.getElementById('confirm-jars').hidden = returnedContainers === 0;
+      document.getElementById('confirm-jar-count').textContent =
+        `${returnedContainers} empty ${returnedContainers === 1 ? 'jar' : 'jars'}`;
+      document.getElementById('confirm-jar-note').textContent =
+        `Bisleri 20L. Returning ${returnedContainers === 1 ? 'it' : 'them'} saves you a ₹${returnCredit} deposit.`;
+      document.getElementById('confirm-title').textContent =
+        `Keep ${returnedContainers ? 'these' : 'this'} ready at your door`;
+      document.getElementById('confirm-time').textContent = friendlyDeliveryWindow(order.time);
       document.getElementById('confirm-address').textContent = order.address;
-      document.getElementById('confirm-contact').textContent = `${order.name}, ${order.phone}`;
+      document.getElementById('confirm-items').textContent =
+        order.items.map(item => `${item.qty} × ${item.name}`).join(', ');
     }
 
 
@@ -1206,13 +1197,11 @@ document.addEventListener('deliverylocationchange', () => {
       if (lastOrderAttempt?.signature !== signature) {
         lastOrderAttempt = {
           signature,
-          orderId: generateMemorableOrderId(),
           trackingToken: Array.from(crypto.getRandomValues(new Uint8Array(32)),
             byte => byte.toString(16).padStart(2, '0')).join('')
         };
       }
-      const orderRef = lastOrderAttempt.orderId;
-      payload.orderId = orderRef;
+      // The server assigns the order number. This token marks a retry as the same order.
       payload.trackingToken = lastOrderAttempt.trackingToken;
 
       try {
@@ -1224,14 +1213,14 @@ document.addEventListener('deliverylocationchange', () => {
         const result = await response.json();
 
         if (response.ok && result.success) {
+          const orderRef = result.orderId;
           const remainingPause = 350 - (performance.now() - submissionStartedAt);
           if (remainingPause > 0) await new Promise(resolve => setTimeout(resolve, remainingPause));
           const telegramSent = result.telegramSent === true;
           const confirmationLead = document.querySelector('#thankyou-screen .confirm-lead');
           if (confirmationLead) {
-            confirmationLead.textContent = telegramSent
-              ? 'Thank you for your order. We have received it and will contact you shortly to confirm delivery.'
-              : 'Your order is saved securely. The store notification is delayed; please call us if you need an immediate confirmation.';
+            confirmationLead.hidden = telegramSent;
+            confirmationLead.textContent = 'Your order is saved. Our store alert is delayed, so please call us if you need it soon.';
           }
           saveCustomerData({
             name: customerName,
