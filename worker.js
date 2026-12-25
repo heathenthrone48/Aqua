@@ -665,6 +665,26 @@ const insertNumberedOrder = `
   )
   RETURNING order_id`;
 
+// A fourth order while three are unfinished must be confirmed with the store.
+// Delivered and declined orders do not count, so regular reorders are unaffected.
+// Only the last 24 hours count, so an order nobody marked delivered cannot block
+// a regular customer for long.
+const MAX_OPEN_ORDERS_PER_PHONE = 3;
+
+async function openOrderLimit(order, env) {
+  const phone = order.phone.replace(/\D/g, "").slice(-10);
+  const { open } = await env.DB.prepare(`
+    SELECT COUNT(*) AS open FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+    WHERE o.created_at >= ?
+      AND substr(replace(replace(replace(replace(replace(o.phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), -10) = ?
+      AND (d.decision IS NULL OR (d.decision = 'accepted' AND COALESCE(d.fulfillment_stage, 'packing') <> 'done'))`)
+    .bind(Math.floor(Date.now() / 1000) - 86400, phone).first();
+  return open < MAX_OPEN_ORDERS_PER_PHONE ? null : json({
+    confirmOnWhatsApp: true,
+    error: `You already have ${open} orders on the way. Please confirm this one with us on WhatsApp.`
+  }, 429);
+}
+
 function normalizeOrder(data) {
   const orderId = String(data.orderId || data.orderID || "").trim();
   const name = String(data.name || "").trim();
@@ -1194,6 +1214,8 @@ export default {
         };
         const existing = await lookupExisting();
         if (existing) return duplicateOrder(existing);
+        const limitError = await openOrderLimit(order, env);
+        if (limitError) return limitError;
         const pricingError = await validateOrderPricing(order, totalAmount, env);
         if (pricingError) return pricingError;
         const now = Math.floor(Date.now() / 1000);

@@ -35,7 +35,7 @@ async function store() {
     try {
       const response = await worker.fetch(new Request('https://neerbeku.test/api/orders', {
         method: 'POST', headers: { Origin: 'https://neerbeku.test' },
-        body: JSON.stringify({ name: 'Test', phone: '00000000', address: 'Test fixture', deliveryWindow: 'ASAP',
+        body: JSON.stringify({ name: 'Test', phone: '9000000001', address: 'Test fixture', deliveryWindow: 'ASAP',
           latitude: 12.8, longitude: 77.7, bill: '₹150',
           items: [{ productId: 'Bisleri 10L Can', name: 'x', quantity: 1, unitPrice: 130, lineTotal: 130 }], ...fields })
       }), env, { waitUntil() {} });
@@ -96,4 +96,19 @@ test('a visitor cannot choose a number from the server sequence or order without
   assert.equal((await place({ orderId: 'NB-9999999', trackingToken: token(1) })).status, 400);
   assert.equal((await place({})).status, 400);
   assert.equal(count(), 0);
+});
+
+test('one phone number can have three unfinished orders, and finishing one frees a place', async () => {
+  const { db, place, count } = await store();
+  const phones = ['9000000001', '+91 90000 00001', '90000-00001', '9000000001'];
+  for (let n = 0; n < 3; n++) assert.equal((await place({ phone: phones[n], trackingToken: token(n) })).status, 200);
+  const fourth = await place({ phone: phones[3], trackingToken: token(3) });
+  assert.equal(fourth.status, 429);
+  assert.equal(fourth.confirmOnWhatsApp, true);
+  assert.equal(count(), 3);
+  assert.equal((await place({ phone: '9000000002', trackingToken: token(4) })).status, 200);
+  assert.equal((await place({ phone: phones[0], trackingToken: token(0) })).duplicate, true);
+  db.exec("INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at, fulfillment_stage) VALUES ('NB-1001', 'accepted', 't', 1, 'done')");
+  assert.equal((await place({ phone: phones[3], trackingToken: token(3) })).status, 200);
+  assert.equal(count(), 5);
 });

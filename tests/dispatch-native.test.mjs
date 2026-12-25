@@ -136,6 +136,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
       bind() { return {
         async first() {
           if (sql.includes('INSERT INTO orders')) { saved = true; return { order_id: 'NB-1001' }; }
+          if (sql.includes('COUNT(*) AS open')) return { open: 0 };
           return saved && /FROM orders/.test(sql) ? { order_id: 'NB-1001', telegram_status: 'sent', order_json: JSON.stringify({ trackingHash }) } : null;
         },
         async run() { return { meta: { changes: 1 } }; },
@@ -163,7 +164,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     const request = () => new Request('https://neerbeku.test/api/orders', {
       method: 'POST', headers: { Origin: 'https://neerbeku.test' },
       body: JSON.stringify({
-        trackingToken, name: 'Local test only', phone: '00000000', address: 'Test fixture',
+        trackingToken, name: 'Local test only', phone: '9000000001', address: 'Test fixture',
         deliveryWindow: 'Today - Morning (8 AM–11 AM) - 2026-12-05 (IST)', latitude: 12.8, longitude: 77.7, bill: '₹150',
         items: [{ productId: 'Bisleri 10L Can', name: 'Bisleri 10L Can', quantity: 1, unitPrice: 130, lineTotal: 130 }]
       })

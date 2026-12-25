@@ -971,6 +971,23 @@ document.addEventListener('deliverylocationchange', () => {
       return day + ', ' + (slot[2] || slot[3]);
     }
 
+    // Nothing has been ordered at this point: the store decides on WhatsApp.
+    function askToConfirmOnWhatsApp(message, order) {
+      const text = [
+        'Hi NeerBeku, please confirm one more order for me.',
+        '',
+        `Name: ${order.name}`,
+        `Mobile: ${order.phone}`,
+        `Order: ${order.items.map(item => `${item.quantity} × ${item.name}`).join(', ')}`,
+        `Total: ${order.bill}`,
+        `When: ${friendlyDeliveryWindow(order.deliveryWindow)}`,
+        `Address: ${order.address}`
+      ].join('\n');
+      document.getElementById('confirm-whatsapp-text').textContent = message + ' It has not been placed yet.';
+      document.getElementById('confirm-whatsapp-link').href = 'https://wa.me/916364636093?text=' + encodeURIComponent(text);
+      document.getElementById('confirm-whatsapp').showModal();
+    }
+
     // Fees are itemised at checkout. This screen shows only what to have ready.
     function renderConfirmation(order) {
       const { containerDeposit, returnedContainers, returnCredit } = calculateOrderTotals(order.items);
@@ -1263,6 +1280,8 @@ document.addEventListener('deliverylocationchange', () => {
           persistCart();
           renderCart(false);
           window.scrollTo(0, 0);
+        } else if (result.confirmOnWhatsApp) {
+          askToConfirmOnWhatsApp(result.error, payload);
         } else {
           alert(result.error || "We could not save your order. Please try again or call us before placing another order.");
         }
