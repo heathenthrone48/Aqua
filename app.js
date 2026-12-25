@@ -960,13 +960,6 @@ document.addEventListener('deliverylocationchange', () => {
       }[char]));
     }
 
-    function generateMemorableOrderId() {
-      const words = ['AQUA', 'BLUE', 'PURE', 'FLOW', 'DROP', 'SPLASH', 'WAVE', 'RIVER', 'CLEAR'];
-      const randomWord = words[Math.floor(Math.random() * words.length)];
-      const randomNumber = Math.floor(1000 + Math.random() * 9000);
-      return `NEER-${randomWord}-${randomNumber}`;
-    }
-
         function renderConfirmation(order) {
       const rows = order.items.map(item => {
         const row = document.createElement('div');
@@ -1206,13 +1199,11 @@ document.addEventListener('deliverylocationchange', () => {
       if (lastOrderAttempt?.signature !== signature) {
         lastOrderAttempt = {
           signature,
-          orderId: generateMemorableOrderId(),
           trackingToken: Array.from(crypto.getRandomValues(new Uint8Array(32)),
             byte => byte.toString(16).padStart(2, '0')).join('')
         };
       }
-      const orderRef = lastOrderAttempt.orderId;
-      payload.orderId = orderRef;
+      // The server assigns the order number. This token marks a retry as the same order.
       payload.trackingToken = lastOrderAttempt.trackingToken;
 
       try {
@@ -1224,6 +1215,7 @@ document.addEventListener('deliverylocationchange', () => {
         const result = await response.json();
 
         if (response.ok && result.success) {
+          const orderRef = result.orderId;
           const remainingPause = 350 - (performance.now() - submissionStartedAt);
           if (remainingPause > 0) await new Promise(resolve => setTimeout(resolve, remainingPause));
           const telegramSent = result.telegramSent === true;

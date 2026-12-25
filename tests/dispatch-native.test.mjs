@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 const workerCode = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
@@ -119,6 +119,8 @@ test('FCM sender mismatch is distinct from OAuth failure', async () => {
 });
 test('a saved order queues Android independently of Telegram; duplicates do not resend', async () => {
   const instance = (await import('data:text/javascript,' + encodeURIComponent(workerCode) + '#' + crypto.randomUUID())).default;
+  const trackingToken = 'a'.repeat(64);
+  const trackingHash = createHash('sha256').update(trackingToken).digest('hex');
   let saved = false, telegram = 0, send = 0, auth = 0;
   const background = [];
   const env = {
@@ -132,8 +134,11 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     DB: { prepare(sql) { return {
       async all() { return { results: [] }; },
       bind() { return {
-        async first() { return saved ? { telegram_status: 'sent' } : null; },
-        async run() { if (sql.includes('INSERT INTO orders')) saved = true; return { meta: { changes: 1 } }; },
+        async first() {
+          if (sql.includes('INSERT INTO orders')) { saved = true; return { order_id: 'NB-1001' }; }
+          return saved && /FROM orders/.test(sql) ? { order_id: 'NB-1001', telegram_status: 'sent', order_json: JSON.stringify({ trackingHash }) } : null;
+        },
+        async run() { return { meta: { changes: 1 } }; },
         async all() { return { results: [{ device_token: token, email: 'staff@gmail.com' }, { device_token: other, email: 'removed@gmail.com' }] }; }
       }; }
     }; } },
@@ -149,7 +154,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     assert.equal(url, fcm);
     assert.equal(options.redirect, 'manual');
     assert.deepEqual(JSON.parse(options.body), {
-      message: { token, data: { kind: 'dispatch_order', order_ref: 'mock-order-1', order_items: '1 × Bisleri 10L Can', order_total: '₹150.00', delivery_window: 'Morning (8 AM–11 AM) - 2026-12-05 (IST)' }, android: { priority: 'HIGH', ttl: '300s' } }
+      message: { token, data: { kind: 'dispatch_order', order_ref: 'NB-1001', order_items: '1 × Bisleri 10L Can', order_total: '₹150.00', delivery_window: 'Morning (8 AM–11 AM) - 2026-12-05 (IST)' }, android: { priority: 'HIGH', ttl: '300s' } }
     });
     send++;
     return Response.json({ name: 'projects/test-project/messages/mock' });
@@ -158,7 +163,7 @@ test('a saved order queues Android independently of Telegram; duplicates do not 
     const request = () => new Request('https://neerbeku.test/api/orders', {
       method: 'POST', headers: { Origin: 'https://neerbeku.test' },
       body: JSON.stringify({
-        orderId: 'mock-order-1', name: 'Local test only', phone: '00000000', address: 'Test fixture',
+        trackingToken, name: 'Local test only', phone: '00000000', address: 'Test fixture',
         deliveryWindow: 'Today - Morning (8 AM–11 AM) - 2026-12-05 (IST)', latitude: 12.8, longitude: 77.7, bill: '₹150',
         items: [{ productId: 'Bisleri 10L Can', name: 'Bisleri 10L Can', quantity: 1, unitPrice: 130, lineTotal: 130 }]
       })
