@@ -1,5 +1,5 @@
 const MAX_DELIVERY_RADIUS_KM = 5.5;
-const MAX_PRODUCT_QUANTITY = 15;
+const MAX_PRODUCT_QUANTITY = 20;
 let cachedRoadDistanceKm = null;
 let cachedRouteResult = null;
 let cachedRouteKey = "";
@@ -16,20 +16,14 @@ function getDeliveryCoordinates() {
 async function fetchRoadDistance(force = false) {
   const coordinates = getDeliveryCoordinates();
   if (!coordinates) throw new Error('Please select your delivery location using GPS or the map.');
-  const productNames = Object.values(cart || {}).map(item => item.name).sort();
-  const routeKey = coordinates.key + "|" + productNames.join("|");
-  if (!force && cachedRouteKey === routeKey && cachedRoadDistanceKm !== null) return cachedRoadDistanceKm;
+  if (!force && cachedRouteKey === coordinates.key && cachedRoadDistanceKm !== null) return cachedRoadDistanceKm;
   if (routeRequest) routeRequest.abort();
   const controller = new AbortController();
   routeRequest = controller;
   const response = await fetch('/api/delivery/route', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      latitude: coordinates.latitude,
-      longitude: coordinates.longitude,
-      productNames
-    }),
+    body: JSON.stringify({ latitude: coordinates.latitude, longitude: coordinates.longitude }),
     signal: controller.signal,
     cache: 'no-store'
   });
@@ -38,7 +32,7 @@ async function fetchRoadDistance(force = false) {
     throw new Error(result.error || 'Road distance could not be calculated.');
   }
   if (routeRequest !== controller) throw new DOMException('Route request superseded', 'AbortError');
-  cachedRouteKey = routeKey;
+  cachedRouteKey = coordinates.key;
   cachedRoadDistanceKm = Number(result.distanceKm);
   cachedRouteResult = result;
   if (checkoutAddressConfirmed && getDeliveryCoordinates()?.key === coordinates.key) {
@@ -63,7 +57,7 @@ async function refreshDeliveryQuote() {
   try {
     const distanceKm = await fetchRoadDistance();
     if (getDeliveryCoordinates()?.key !== coordinates.key) return;
-    if (distanceKm > MAX_DELIVERY_RADIUS_KM || cachedRouteResult?.selectedHub === null) {
+    if (distanceKm > MAX_DELIVERY_RADIUS_KM) {
       if (feeEl) feeEl.textContent = 'Outside 5.5 km service area';
     } else if (feeEl) {
       feeEl.textContent = formatDeliveryFee(getDeliveryFee(distanceKm, Object.values(cart || {}).reduce((sum, item) => sum + item.price * item.qty, 0)));
@@ -155,7 +149,7 @@ document.addEventListener('deliverylocationchange', () => {
       document.getElementById('modalBadge').innerText = badge;
       document.getElementById('modalTitle').innerText = title;
       document.getElementById('modalSubtitle').innerText = desc;
-      document.getElementById('modalPrice').innerHTML = `₹${price} <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ unit</span>${BULK_DISCOUNT_PRODUCTS.has(name) ? `<small style="display:block;color:#087eaf;font-weight:700;margin-top:6px;">Bulk Deal – Buy ${BULK_DISCOUNT_MIN_QTY} or more and save ₹${getBulkDiscount(name)} on each!</small>` : ''}`;
+      document.getElementById('modalPrice').innerHTML = `₹${price} <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ unit</span>`;
       document.getElementById('modalImg').src = img;
       setProductQuantity(document.getElementById('modalQtyVal'), document.getElementById('modalAddToCartBtn'), Number(card.querySelector('.card-qty-value').textContent));
 
@@ -185,56 +179,32 @@ document.addEventListener('deliverylocationchange', () => {
     }
 
     function showQuantityLimitNotice(anchor) {
-      if (!document.body) return;
+      if (!anchor || !document.body) return;
       document.querySelectorAll('.quantity-limit-notice').forEach(node => node.remove());
-
       const notice = document.createElement('div');
       notice.className = 'quantity-limit-notice';
-      notice.setAttribute('role', 'dialog');
-      notice.setAttribute('aria-live', 'polite');
+      notice.textContent = `You can order up to ${MAX_PRODUCT_QUANTITY} of each product.`;
+      notice.setAttribute('role', 'alert');
       Object.assign(notice.style, {
-        position: 'fixed', zIndex: '10000', left: '50%', bottom: '24px',
-        transform: 'translateX(-50%)', width: 'min( calc(100vw - 32px), 360px )',
-        boxSizing: 'border-box', padding: '18px', borderRadius: '14px',
-        background: '#ffffff', border: '1px solid #dbe7e3',
-        color: '#173b32', fontSize: '14px', lineHeight: '1.45',
-        boxShadow: '0 10px 32px rgba(0,0,0,.20)', textAlign: 'left'
+        position: 'fixed', zIndex: '10000', maxWidth: '230px',
+        padding: '8px 12px', borderRadius: '8px',
+        background: '#fff1f2', border: '1px solid #fecdd3',
+        color: '#b91c1c', fontSize: '12px', fontWeight: '800',
+        lineHeight: '1.35', textAlign: 'center',
+        boxShadow: '0 4px 14px rgba(0,0,0,.14)',
+        pointerEvents: 'none'
       });
-
-      const title = document.createElement('div');
-      title.textContent = 'Need a bulk order?';
-      Object.assign(title.style, { fontSize: '16px', fontWeight: '800', marginBottom: '6px' });
-
-      const message = document.createElement('p');
-      message.textContent = `Online orders are limited to ${MAX_PRODUCT_QUANTITY} units per product. For larger quantities, get in touch with us and we’ll help arrange your order.`;
-      Object.assign(message.style, { margin: '0 0 14px', color: '#52645e' });
-
-      const actions = document.createElement('div');
-      Object.assign(actions.style, { display: 'flex', alignItems: 'center', gap: '10px' });
-
-      const contact = document.createElement('a');
-      contact.href = 'https://wa.me/916364636093?text=' + encodeURIComponent('Hi NEERBEKU, I would like to place a bulk water order. Please confirm availability.');
-      contact.target = '_blank';
-      contact.rel = 'noopener noreferrer';
-      contact.textContent = 'Contact us on WhatsApp';
-      Object.assign(contact.style, {
-        display: 'inline-block', padding: '10px 13px', borderRadius: '8px',
-        background: '#167a52', color: '#ffffff', fontWeight: '800',
-        textDecoration: 'none', fontSize: '13px'
-      });
-
-      const close = document.createElement('button');
-      close.type = 'button';
-      close.textContent = 'Close';
-      Object.assign(close.style, {
-        border: '0', background: 'transparent', color: '#52645e',
-        padding: '8px', fontWeight: '700', cursor: 'pointer'
-      });
-      close.addEventListener('click', () => notice.remove());
-
-      actions.append(contact, close);
-      notice.append(title, message, actions);
       document.body.appendChild(notice);
+      const rect = anchor.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - notice.offsetWidth - 8,
+        rect.left + rect.width / 2 - notice.offsetWidth / 2));
+      let top = rect.bottom + 7;
+      if (top + notice.offsetHeight > window.innerHeight - 8) {
+        top = Math.max(8, rect.top - notice.offsetHeight - 7);
+      }
+      notice.style.left = left + 'px';
+      notice.style.top = top + 'px';
+      window.setTimeout(() => notice.remove(), 2200);
     }
 
     function setProductQuantity(valueEl, addButton, quantity) {
@@ -278,6 +248,9 @@ document.addEventListener('deliverylocationchange', () => {
       buttonEl.classList.add('active');
       document.querySelectorAll('.category-tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab === buttonEl)));
 
+      const offer = document.getElementById('bulk-savings-banner');
+      if (offer) offer.hidden = category === 'accessories';
+
       document.querySelectorAll('.water-card').forEach(card => {
         if (category === 'all' || card.dataset.category === category) {
           card.classList.remove('is-hidden');
@@ -297,25 +270,15 @@ document.addEventListener('deliverylocationchange', () => {
 
       if (!images.length) return;
 
-      // Reuse the first banner already present in HTML so the browser can
-      // discover and prioritise the LCP image before JavaScript executes.
-      const firstSlide = track.querySelector('.hero-carousel-slide');
-      const firstImage = firstSlide ? firstSlide.querySelector('img') : null;
-
-      if (firstImage) {
-        firstImage.src = images[0];
-        firstImage.alt = 'NeerBeku banner 1';
-        firstImage.loading = 'eager';
-        firstImage.fetchPriority = 'high';
-        firstImage.decoding = 'async';
-      } else {
-        track.innerHTML = `<div class="hero-carousel-slide"><img src="${escapeHtml(images[0])}" alt="NeerBeku banner 1" loading="eager" fetchpriority="high" decoding="async"></div>`;
-      }
-
-      track.insertAdjacentHTML('beforeend', images.slice(1).map((src, offset) => {
-        const index = offset + 1;
-        return `<div class="hero-carousel-slide"><img src="${escapeHtml(src)}" alt="NeerBeku banner ${index + 1}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image ${index + 1}</div>'; "></div>`;
-      }).join(''));
+      track.innerHTML = images.map((src, index) => `
+        <div class="hero-carousel-slide">
+          <img src="${escapeHtml(src)}"
+               alt="NeerBeku banner ${index + 1}"
+               loading="${index === 0 ? 'eager' : 'lazy'}"
+               fetchpriority="${index === 0 ? 'high' : 'low'}"
+               onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image ${index + 1}</div>';">
+        </div>
+      `).join('');
 
       dots.innerHTML = images.map((_, index) => `
         <button type="button"
@@ -366,7 +329,7 @@ document.addEventListener('deliverylocationchange', () => {
       heroTimer = setInterval(() => {
         const carousel = document.getElementById('heroCarousel');
         const index = parseInt(carousel.dataset.index || '0', 10);
-        renderHeroSlide(index + 1);
+        if (isNextSlideReady(carousel, index)) renderHeroSlide(index + 1);
       }, 4000);
     }
 
@@ -378,10 +341,18 @@ document.addEventListener('deliverylocationchange', () => {
       startHeroAutoPlay();
     }
 
+    function isNextSlideReady(carousel, index) {
+      const track = carousel.querySelector('.hero-carousel-track, .product-image-track');
+      const nextSlide = track.children[(index + 1) % track.children.length];
+      const nextImage = nextSlide?.querySelector('img');
+      // Failed images are replaced by the existing fallback content.
+      return !!nextSlide && (!nextImage || (nextImage.complete && nextImage.naturalWidth > 0));
+    }
+
     const productTimers = new Map();
 
     function initProductCarousels() {
-      document.querySelectorAll('.product-image-carousel').forEach(carousel => {
+      document.querySelectorAll('.product-image-carousel').forEach((carousel, cardIndex) => {
         const images = JSON.parse(carousel.dataset.images || '[]');
         const productTitle = carousel.closest('.water-card')?.querySelector('.water-title')?.textContent.trim() || 'Packaged drinking water';
         const track = carousel.querySelector('.product-image-track');
@@ -405,7 +376,8 @@ document.addEventListener('deliverylocationchange', () => {
           <div class="product-image-slide">
             <img src="${escapeHtml(src)}"
                  alt="${escapeHtml(productTitle)} product photo ${index + 1}"
-                 loading="${index === 0 ? 'eager' : 'lazy'}"
+                 loading="${cardIndex < 2 && index === 0 ? 'eager' : 'lazy'}"
+                 fetchpriority="${cardIndex < 2 && index === 0 ? 'auto' : 'low'}"
                  onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;color:var(--text-muted);font-size:.78rem;padding:20px;text-align:center;&quot;>Image unavailable</div>';">
           </div>
         `).join('');
@@ -501,7 +473,7 @@ document.addEventListener('deliverylocationchange', () => {
       stopProductAutoPlay(carousel);
       const timer = setInterval(() => {
         const { images, index } = getCarouselData(carousel);
-        if (images.length > 1) {
+        if (images.length > 1 && isNextSlideReady(carousel, index)) {
           renderCarousel(carousel, index + 1);
         }
       }, 3500);
@@ -521,61 +493,6 @@ document.addEventListener('deliverylocationchange', () => {
 
     const CART_STORAGE_KEY = 'neerbeku_cart_v1';
     const catalog = window.NEER_CATALOG;
-
-    async function loadCustomStorefrontProducts() {
-      const grid = document.querySelector('.water-grid');
-      if (!grid) return;
-      try {
-        const response = await fetch('/api/products', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error('Could not load additional products');
-        const data = await response.json();
-        for (const product of (Array.isArray(data.products) ? data.products : [])) {
-          if (!product?.id || !product.name || Object.hasOwn(catalog, product.name)) continue;
-          const item = {
-            id: product.id, name: product.name, brand: product.brand || 'NEERBEKU • WATER',
-            description: product.description || '', category: product.category || 'water',
-            unitLabel: product.unitLabel || '/ unit', price: Number(product.price) || 0,
-            mrp: Number(product.mrp) || 0, caseQty: product.caseQty || null,
-            image: product.image
-          };
-          catalog[product.name] = item;
-          const card = document.createElement('div');
-          card.className = 'water-card';
-          card.dataset.category = item.category;
-          card.dataset.name = item.name;
-          card.dataset.price = String(item.price);
-          card.dataset.mrp = String(item.mrp);
-          if (item.caseQty) card.dataset.caseQty = String(item.caseQty);
-          const imageUrl = item.image || '';
-          const title = item.caseQty ? item.name + ' (' + item.caseQty + ' pcs)' : item.name;
-          card.innerHTML = `
-            <div class="product-clickable-area" onclick="openProductModal(this)">
-              <div class="product-image-carousel" data-images='${escapeHtml(JSON.stringify(imageUrl ? [imageUrl] : []))}'>
-                <div class="product-image-track"></div>
-                <button type="button" class="product-carousel-arrow prev is-hidden" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
-                <button type="button" class="product-carousel-arrow next is-hidden" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
-                <div class="product-carousel-dots"></div><div class="product-image-count"></div>
-              </div>
-              <span class="badge-type">${escapeHtml(item.brand)}</span>
-              <div class="water-title">${escapeHtml(title)}</div>
-              <div class="water-desc">${escapeHtml(item.description)}</div>
-            </div>
-            <div class="water-price-block">
-              <div class="water-price-top"><span class="water-mrp">₹${item.mrp.toFixed(2)}</span><span class="water-savings" ${item.mrp > item.price ? '' : 'hidden'}>Save ₹${Math.max(0,item.mrp-item.price).toFixed(2)}</span></div>
-              <div class="water-price">₹${item.price.toFixed(2)} <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">${escapeHtml(item.unitLabel)}</span></div>
-              ${item.caseQty ? '<span class="water-case-meta">' + item.caseQty + ' pcs · ₹' + (item.price/item.caseQty).toFixed(2) + ' each</span>' : ''}
-            </div>
-            <div class="card-bottom">
-              <button type="button" class="card-qty-btn" aria-label="Decrease quantity" onclick="changeCardQty(this, -1)">−</button>
-              <button type="button" class="add-cart-btn" onclick="addToCart(this)"><span class="card-add-label">Add</span><span class="card-qty-value" aria-live="polite">1</span></button>
-              <button type="button" class="card-qty-btn" aria-label="Increase quantity" onclick="changeCardQty(this, 1)">+</button>
-            </div>`;
-          grid.appendChild(card);
-        }
-      } catch (error) {
-        console.error('Could not load custom products:', error);
-      }
-    }
     let orderSubmitting = false;
     let lastOrderAttempt = null;
     let priceRefreshInProgress = false;
@@ -637,28 +554,40 @@ document.addEventListener('deliverylocationchange', () => {
     ]);
     const BULK_DISCOUNT_MIN_QTY = 5;
     const BULK_DISCOUNT_PER_UNIT = 5;
-    const BULK_DISCOUNT_BY_PRODUCT = {
-      'Bisleri 5L Bottle': 3,
-      'Bailey 5L Can': 3
-    };
-    function getBulkDiscount(name) {
-      return BULK_DISCOUNT_BY_PRODUCT[name] ?? BULK_DISCOUNT_PER_UNIT;
-    }
+    const BULK_DISCOUNT_BY_PRODUCT = { 'Bisleri 5L Bottle': 3, 'Bailey 5L Can': 3 };
+    function getBulkDiscount(name) { return BULK_DISCOUNT_BY_PRODUCT[name] ?? BULK_DISCOUNT_PER_UNIT; }
     function getCartUnitPrice(name, quantity) {
       const basePrice = Number(catalog[name]?.price || 0);
-      return BULK_DISCOUNT_PRODUCTS.has(name) && quantity >= BULK_DISCOUNT_MIN_QTY ? Math.max(0, basePrice - getBulkDiscount(name)) : basePrice;
+      return BULK_DISCOUNT_PRODUCTS.has(name) && quantity >= BULK_DISCOUNT_MIN_QTY
+        ? Math.max(0, basePrice - getBulkDiscount(name)) : basePrice;
     }
-    function updateBulkPriceNotes() {
+    function initBulkSavingsBanner() {
+      const offer = document.getElementById('bulk-savings-banner');
+      if (!offer) return;
+
+      document.getElementById('bulk-savings-headline').textContent =
+        `Bulk deal · Save up to ₹${BULK_DISCOUNT_PER_UNIT} each`;
+      document.getElementById('bulk-savings-summary').textContent =
+        `Buy ${BULK_DISCOUNT_MIN_QTY}+ of the same eligible product`;
+      const exceptions = Object.entries(BULK_DISCOUNT_BY_PRODUCT)
+        .map(([name, discount]) => `${name} (₹${discount} off each)`).join(' and ');
+      document.getElementById('bulk-savings-details').textContent =
+        `Look for the green % badge. Save ₹${BULK_DISCOUNT_PER_UNIT} each on eligible products, except ${exceptions}. The discount applies automatically in the cart.`;
+
       document.querySelectorAll('.water-card').forEach(card => {
         if (!BULK_DISCOUNT_PRODUCTS.has(card.dataset.name)) return;
-        if (card.querySelector('.bulk-price-note')) return;
-        const note = document.createElement('small');
-        note.className = 'bulk-price-note';
-        note.textContent = 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(card.dataset.name) + ' on each!';
-        card.querySelector('.water-price-block')?.appendChild(note);
+        const image = card.querySelector('.product-image-carousel');
+        if (!image) return;
+        const badge = document.createElement('span');
+        badge.className = 'bulk-offer-icon';
+        badge.textContent = '%';
+        badge.setAttribute('role', 'img');
+        badge.setAttribute('aria-label', 'Eligible for bulk savings');
+        image.append(badge);
       });
+      offer.hidden = false;
     }
-    updateBulkPriceNotes();
+    initBulkSavingsBanner();
     function normalizeCart(value) {
       const clean = {};
       if (!value || typeof value !== 'object') return clean;
@@ -886,27 +815,21 @@ document.addEventListener('deliverylocationchange', () => {
         if (!items.length) {
           list.innerHTML = '<div class="cart-empty"><h3>Your cart is empty</h3><p>Add some water or accessories to get started.</p><a href="index.html" class="view-cart-button">Browse products →</a></div>';
         } else {
-          list.innerHTML = items.map(item => {
-            const regularPrice = Number(catalog[item.name]?.price ?? item.price);
-            const hasBulkDeal = BULK_DISCOUNT_PRODUCTS.has(item.name);
-            const bulkUnlocked = hasBulkDeal && item.qty >= BULK_DISCOUNT_MIN_QTY;
-            const bulkDiscount = hasBulkDeal ? getBulkDiscount(item.name) : 0;
-            const bulkPrice = hasBulkDeal ? Math.max(0, regularPrice - bulkDiscount) : regularPrice;
-            const bulkMessage = bulkUnlocked
-              ? '<div class="cart-bulk-deal cart-bulk-unlocked"><strong>✓ Bulk price unlocked</strong><span><s>' + money(regularPrice) + '</s> <b>' + money(item.price) + ' each</b> · You save ' + money(bulkDiscount) + ' per unit</span></div>'
-              : hasBulkDeal
-                ? '<div class="cart-bulk-deal cart-bulk-progress"><strong>Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + bulkDiscount + ' on each!</strong><span>Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock <b>' + money(bulkPrice) + ' each</b></span></div>'
-                : '';
-            return '<article class="checkout-item">' +
+          list.innerHTML = items.map(item =>
+            '<article class="checkout-item">' +
               '<img src="' + escapeHtml(item.image) + '" alt="' + escapeHtml(item.name) + '">' +
-              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + (bulkUnlocked ? '<s style="color:#8797a8;margin-right:6px;">' + money(regularPrice) + '</s><strong style="color:#087eaf;">' + money(item.price) + ' each</strong>' : money(item.price) + ' each') + '</p>' +
-                bulkMessage +
+              '<div class="checkout-item-info"><h3>' + escapeHtml(item.name) + '</h3><p>' + money(item.price) + ' each</p>' +
                 '<strong class="checkout-line-total">' + money(item.price * item.qty) + '</strong>' +
+                (BULK_DISCOUNT_PRODUCTS.has(item.name) ? '<small class="cart-bulk-deal">' +
+                  (item.qty >= BULK_DISCOUNT_MIN_QTY
+                    ? '✓ Bulk price unlocked — save ₹' + getBulkDiscount(item.name) + ' on each!'
+                    : 'Bulk Deal – Buy ' + BULK_DISCOUNT_MIN_QTY + ' or more and save ₹' + getBulkDiscount(item.name) + ' on each. Add ' + (BULK_DISCOUNT_MIN_QTY - item.qty) + ' more to unlock.')
+                  + '</small>' : '') +
                 '<div class="checkout-item-actions"><div class="checkout-qty"><button type="button" data-cart-action="minus" data-product="' + escapeHtml(item.name) + '" aria-label="Decrease ' + escapeHtml(item.name) + ' quantity">−</button><span>' + item.qty + '</span><button type="button" data-cart-action="plus" data-product="' + escapeHtml(item.name) + '" aria-label="Increase ' + escapeHtml(item.name) + ' quantity">+</button></div>' +
                 '<button type="button" class="checkout-remove" data-cart-action="remove" data-product="' + escapeHtml(item.name) + '">Remove</button></div>' +
               '</div>' +
-            '</article>' + (item.name === BISLERI_20L_NAME ? jarExchange : '');
-          }).join('');
+            '</article>' + (item.name === BISLERI_20L_NAME ? jarExchange : '')
+          ).join('');
         }
       }
       const basketSummary = document.getElementById('basket-summary');
@@ -1017,6 +940,7 @@ document.addEventListener('deliverylocationchange', () => {
     }
 
     if (document.getElementById('heroCarousel')) initHeroCarousel();
+    initProductCarousels();
     refreshLivePrices();
     setInterval(() => { if (!document.hidden) refreshLivePrices(); }, 10000);
     window.addEventListener('focus', refreshLivePrices);
@@ -1036,45 +960,53 @@ document.addEventListener('deliverylocationchange', () => {
       }[char]));
     }
 
-    function generateMemorableOrderId() {
-      const words = ['AQUA', 'BLUE', 'PURE', 'FLOW', 'DROP', 'SPLASH', 'WAVE', 'RIVER', 'CLEAR'];
-      const randomWord = words[Math.floor(Math.random() * words.length)];
-      const randomNumber = Math.floor(1000 + Math.random() * 9000);
-      return `NEER-${randomWord}-${randomNumber}`;
+    // "Tomorrow - Morning (8 AM–11 AM) - 2026-12-05 (IST)" becomes "Tomorrow, 8 AM–11 AM".
+    function friendlyDeliveryWindow(value) {
+      const text = String(value || '').replace(/ \(IST\)$/, '').replace(/ - \d{4}-\d{2}-\d{2}$/, '');
+      const slot = text.match(/^(Today|Tomorrow|\d{4}-\d{2}-\d{2}) - (?:[^(]*\(([^)]+)\)|(.+))$/);
+      if (!slot) return text.replace(/^ASAP - Within/, 'ASAP, within').replace(/^ASAP - /, 'ASAP, ');
+      const day = /^\d/.test(slot[1])
+        ? new Date(slot[1] + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+        : slot[1];
+      return day + ', ' + (slot[2] || slot[3]);
     }
 
-        function renderConfirmation(order) {
-      const rows = order.items.map(item => {
-        const row = document.createElement('div');
-        row.className = 'confirm-item';
-        const label = document.createElement('span');
-        label.textContent = `${item.name} × ${item.qty}`;
-        const amount = document.createElement('span');
-        amount.textContent = `₹${(item.price * item.qty).toFixed(2)}`;
-        row.append(label, amount);
-        return row;
-      });
-      document.getElementById('confirm-items').replaceChildren(...rows);
-      const breakdown = calculateOrderTotals(order.items, order.distanceKm);
-      const bisleriQty = order.items.find(item => item.name === BISLERI_20L_NAME)?.qty || 0;
-      const returnedContainers = Math.min(bisleriQty, Number(order.bisleriReturnedContainers ?? breakdown.returnedContainers) || 0);
-      const additionalJarDeposit = Math.max(0, breakdown.containerDeposit - returnedContainers * BISLERI_CONTAINER_DEPOSIT);
-      const additionalCharges = additionalJarDeposit + breakdown.deliveryFee + breakdown.handlingFee;
-      document.getElementById('confirm-subtotal').textContent = '₹' + breakdown.productSubtotal.toFixed(2);
-      document.getElementById('confirm-new-cans').textContent = String(bisleriQty);
-      document.getElementById('confirm-bisleri-returns').textContent = returnedContainers + (returnedContainers === 1 ? ' jar' : ' jars');
-      document.getElementById('confirm-additional-deposit').textContent = '₹' + additionalJarDeposit.toFixed(2);
-      document.getElementById('confirm-exchange-section').hidden = bisleriQty === 0;
-      document.getElementById('confirm-exchange-note').textContent = returnedContainers > 0
-        ? 'Please hand over your empty Bisleri 20L jars to our delivery partner during delivery.'
-        : 'A refundable ₹150 container deposit applies to each new Bisleri 20L can.';
-      document.getElementById('confirm-delivery-fee').textContent = formatDeliveryFee(breakdown.deliveryFee);
-      document.getElementById('confirm-handling-fee').textContent = '₹' + breakdown.handlingFee.toFixed(2);
-      document.getElementById('confirm-additional-charges').textContent = '₹' + additionalCharges.toFixed(2);
-      document.getElementById('confirm-total').textContent = order.total;
-      document.getElementById('confirm-time').textContent = order.time;
+    // Nothing has been ordered at this point: the store decides on WhatsApp.
+    function askToConfirmOnWhatsApp(message, order) {
+      const text = [
+        'Hi NeerBeku, please confirm one more order for me.',
+        '',
+        `Name: ${order.name}`,
+        `Mobile: ${order.phone}`,
+        `Order: ${order.items.map(item => `${item.quantity} × ${item.name}`).join(', ')}`,
+        `Total: ${order.bill}`,
+        `When: ${friendlyDeliveryWindow(order.deliveryWindow)}`,
+        `Address: ${order.address}`
+      ].join('\n');
+      document.getElementById('confirm-whatsapp-text').textContent = message + ' It has not been placed yet.';
+      document.getElementById('confirm-whatsapp-link').href = 'https://wa.me/916364636093?text=' + encodeURIComponent(text);
+      document.getElementById('confirm-whatsapp').showModal();
+    }
+
+    // Fees are itemised at checkout. This screen shows only what to have ready.
+    function renderConfirmation(order) {
+      const { containerDeposit, returnedContainers, returnCredit } = calculateOrderTotals(order.items);
+      const depositDue = containerDeposit - returnCredit;
+      document.getElementById('confirm-total').textContent = order.total.replace(/\.00$/, '');
+      const depositNote = document.getElementById('confirm-deposit-note');
+      depositNote.hidden = depositDue <= 0;
+      depositNote.textContent = `Includes a refundable ₹${depositDue} jar deposit.`;
+      document.getElementById('confirm-jars').hidden = returnedContainers === 0;
+      document.getElementById('confirm-jar-count').textContent =
+        `${returnedContainers} empty ${returnedContainers === 1 ? 'jar' : 'jars'}`;
+      document.getElementById('confirm-jar-note').textContent =
+        `Bisleri 20L. Returning ${returnedContainers === 1 ? 'it' : 'them'} saves you a ₹${returnCredit} deposit.`;
+      document.getElementById('confirm-title').textContent =
+        `Keep ${returnedContainers ? 'these' : 'this'} ready at your door`;
+      document.getElementById('confirm-time').textContent = friendlyDeliveryWindow(order.time);
       document.getElementById('confirm-address').textContent = order.address;
-      document.getElementById('confirm-contact').textContent = `${order.name}, ${order.phone}`;
+      document.getElementById('confirm-items').textContent =
+        order.items.map(item => `${item.qty} × ${item.name}`).join(', ');
     }
 
 
@@ -1084,8 +1016,7 @@ document.addEventListener('deliverylocationchange', () => {
       if (!checkoutAddressConfirmed || !getDeliveryCoordinates()) return 'address';
       if (!document.getElementById('preferred-time')?.value) return 'window';
       if (cachedRoadDistanceKm === null) return 'route';
-      if (cachedRoadDistanceKm > MAX_DELIVERY_RADIUS_KM || cachedRouteResult?.selectedHub === null) return 'outside';
-      if (cachedRouteResult?.selectedHub === 'hub2' && Object.values(cart).some(item => item.name !== BISLERI_20L_NAME)) return 'hub2-products';
+      if (cachedRoadDistanceKm > MAX_DELIVERY_RADIUS_KM) return 'outside';
       return '';
     }
 
@@ -1119,9 +1050,7 @@ document.addEventListener('deliverylocationchange', () => {
       } else if (blocker === 'empty') {
         feedback.textContent = 'Add at least one item to your cart.';
       } else if (blocker === 'outside') {
-        feedback.textContent = 'This address is outside the 5.5 km delivery radius of both hubs.';
-      } else if (blocker === 'hub2-products') {
-        feedback.textContent = 'This address is served by the Amrutha hub, which currently delivers Bisleri 20L cans only. Remove other products or choose an address within the main hub area.';
+        feedback.textContent = 'This address is outside our delivery area. Choose another address.';
       } else {
         feedback.textContent = 'Delivery distance is unavailable. Please check your address or try again.';
       }
@@ -1274,7 +1203,6 @@ document.addEventListener('deliverylocationchange', () => {
         deliveryFee: orderTotals.deliveryFee,
         handlingFee: orderTotals.handlingFee,
         distanceKm: deliveryDistanceKm,
-        selectedHub: cachedRouteResult?.selectedHub || null,
         deliveryWindow: deliveryWindow,
         time: deliveryWindow,
         latitude: latitude,
@@ -1284,10 +1212,14 @@ document.addEventListener('deliverylocationchange', () => {
 
       const signature = JSON.stringify(payload);
       if (lastOrderAttempt?.signature !== signature) {
-        lastOrderAttempt = { signature, orderId: generateMemorableOrderId() };
+        lastOrderAttempt = {
+          signature,
+          trackingToken: Array.from(crypto.getRandomValues(new Uint8Array(32)),
+            byte => byte.toString(16).padStart(2, '0')).join('')
+        };
       }
-      const orderRef = lastOrderAttempt.orderId;
-      payload.orderId = orderRef;
+      // The server assigns the order number. This token marks a retry as the same order.
+      payload.trackingToken = lastOrderAttempt.trackingToken;
 
       try {
         const response = await fetch('/api/orders', {
@@ -1298,14 +1230,14 @@ document.addEventListener('deliverylocationchange', () => {
         const result = await response.json();
 
         if (response.ok && result.success) {
+          const orderRef = result.orderId;
           const remainingPause = 350 - (performance.now() - submissionStartedAt);
           if (remainingPause > 0) await new Promise(resolve => setTimeout(resolve, remainingPause));
           const telegramSent = result.telegramSent === true;
           const confirmationLead = document.querySelector('#thankyou-screen .confirm-lead');
           if (confirmationLead) {
-            confirmationLead.textContent = telegramSent
-              ? 'Thank you for your order. We have received it and will contact you shortly to confirm delivery.'
-              : 'Your order is saved securely. The store notification is delayed; please call us if you need an immediate confirmation.';
+            confirmationLead.hidden = telegramSent;
+            confirmationLead.textContent = 'Your order is saved. Our store alert is delayed, so please call us if you need it soon.';
           }
           saveCustomerData({
             name: customerName,
@@ -1315,6 +1247,19 @@ document.addEventListener('deliverylocationchange', () => {
           }, cart, totalBill);
 
           document.getElementById('order-ref-code').innerText = orderRef;
+          const tracking = document.getElementById('confirm-tracking');
+          if (tracking) {
+            tracking.hidden = result.trackingAvailable !== true;
+            if (!tracking.hidden) {
+              const entry = { orderId: orderRef, token: payload.trackingToken };
+              const params = new URLSearchParams({ ref: entry.orderId });
+              if (result.trackingAccount !== true) {
+                params.set('token', entry.token);
+                window.neerbekuTracking?.remember(entry);
+              }
+              tracking.href = '/track-order#' + params;
+            }
+          }
           
           renderConfirmation({
             items: Object.values(cart),
@@ -1335,6 +1280,8 @@ document.addEventListener('deliverylocationchange', () => {
           persistCart();
           renderCart(false);
           window.scrollTo(0, 0);
+        } else if (result.confirmOnWhatsApp) {
+          askToConfirmOnWhatsApp(result.error, payload);
         } else {
           alert(result.error || "We could not save your order. Please try again or call us before placing another order.");
         }
@@ -1420,11 +1367,8 @@ stockNotice.setAttribute('role', 'status');
 stockNotice.textContent = '';
 stockNotice.hidden = true;
 document.querySelector('.water-grid, .cart-panel, .reference-summary-card')?.before(stockNotice);
-loadCustomStorefrontProducts().finally(() => {
-  initProductCarousels();
-  applyLiveStock();
-  refreshLiveStock();
-});
+applyLiveStock();
+refreshLiveStock();
 setInterval(() => { if (!document.hidden) refreshLiveStock(); }, 10000);
 window.addEventListener('focus', refreshLiveStock);
 document.addEventListener('visibilitychange', () => {

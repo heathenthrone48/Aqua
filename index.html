@@ -3,20 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Water Delivery in Bommasandra, Bangalore | NeerBeku</title>
-  <meta name="description" content="Order Bisleri 20L water cans and packaged drinking water bottles online in Bommasandra, Bangalore. Convenient home and office delivery with NeerBeku">
+  <title>NeerBeku | Water Bottle &amp; 20L Can Delivery in Bommasandra, Bengaluru</title>
+  <meta name="description" content="Order Bisleri, Kinley, Bailley and other packaged drinking water from NeerBeku. Shop 20L water cans and bottled water cases with doorstep delivery in Bommasandra, Bengaluru.">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <link rel="canonical" href="https://neerbeku.com/">
-  <link rel="preload" as="image" href="images/banner-1.jpg.webp" fetchpriority="high">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="NeerBeku">
-  <meta property="og:title" content="Water Delivery in Bommasandra, Bangalore | NeerBeku">
-  <meta property="og:description" content="Order Bisleri 20L water cans and packaged drinking water bottles online in Bommasandra, Bangalore. Convenient home and office delivery with NeerBeku">
+  <meta property="og:title" content="NeerBeku | Water Delivery in Bommasandra">
+  <meta property="og:description" content="Order packaged drinking water, 20L cans and bottled water cases with NeerBeku.">
   <meta property="og:url" content="https://neerbeku.com/">
-  <meta property="og:image" content="https://neerbeku.com/images/banner-1.jpg.webp">
+  <meta property="og:image" content="https://neerbeku.com/images/banner-1.jpg">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Water Delivery in Bommasandra, Bangalore | NeerBeku">
-  <meta name="twitter:description" content="Order Bisleri 20L water cans and packaged drinking water bottles online in Bommasandra, Bangalore. Convenient home and office delivery with NeerBeku">
+  <meta name="twitter:title" content="NeerBeku | Water Delivery in Bommasandra">
+  <meta name="twitter:description" content="Order water cans and bottled water cases online with NeerBeku.">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -41,23 +40,25 @@
   </script>
 
   <!-- Generic Favicon for Browsers -->
-  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-192.png.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon.png">
   <!-- Specific size recommended for Google Search crawlers -->
-  <link rel="icon" type="image/png" sizes="192x192" href="images/favicon-192.png.png">
-  <link rel="apple-touch-icon" sizes="180x180" href="images/favicon-192.png.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="images/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="images/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="cart-design.css">
-<link rel="stylesheet" href="footer.css">
+  <link rel="preload" as="image" href="images/banner-1.jpg" fetchpriority="high">
+  <link rel="stylesheet" href="styles.css?v=analytics-invite">
+  <link rel="stylesheet" href="cart-design.css?v=bulk-banner-slim">
+<link rel="stylesheet" href="footer.css?v=tap-highlight">
+  <link rel="stylesheet" href="/order-tracking.css?v=4">
 </head>
 <body class="shop-page">
 
   <header class="store-header">
     <div class="store-header-inner">
       <a href="index.html" class="store-brand" aria-label="NeerBeku home">
-        <img src="images/neerbeku-logo.png.webp" alt="NeerBeku" class="store-logo">
+        <img src="images/logo.png" alt="NeerBeku" class="store-logo">
         <span class="store-tagline">Pure Drinking Water, Delivered to Your Doorstep</span>
       </a>
       <div class="store-help">
@@ -83,6 +84,26 @@
 
   <div class="container" id="order-screen">
     
+    <a class="order-tracking-card" id="home-tracking" href="/track-order" hidden>
+      <span class="tracking-card-top">
+        <span class="tracking-card-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12v10H2zM14 9h4l4 4v2h-8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg></span>
+        <span class="tracking-card-copy"><strong id="home-tracking-status">Order received</strong><small id="home-tracking-window"></small></span>
+        <span class="tracking-card-link">Track <span aria-hidden="true">›</span></span>
+      </span>
+      <span class="tracking-card-steps" aria-label="Order progress">
+        <span>Placed</span><span>Packed</span><span>On the way</span><span>Delivered</span>
+      </span>
+    </a>
+
+    <!-- Top revolving banner carousel -->
+    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg","images/banner-2-storefront.webp"]'>
+      <div class="hero-carousel-track"></div>
+      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
+      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
+      <div class="hero-carousel-dots"></div>
+    </div>
+
+
     <!-- Quick Reorder Banner -->
     <div id="reorder-banner" class="reorder-banner hidden" hidden>
       <div class="reorder-info">
@@ -96,25 +117,8 @@
       <button type="button" class="reorder-btn" onclick="executeQuickReorder()">⚡ One-Click Reorder</button>
     </div>
 
-    <!-- Top revolving banner carousel -->
-    <div class="hero-carousel-wrapper" id="heroCarousel" data-images='["images/banner-1.jpg.webp","images/banner-2.png.webp"]'>
-      <div class="hero-carousel-track">
-        <div class="hero-carousel-slide">
-          <img src="images/banner-1.jpg.webp"
-               alt="NeerBeku drinking water delivery in Bommasandra"
-               loading="eager"
-               fetchpriority="high"
-               decoding="async"
-               onerror="this.style.display='none'; this.parentElement.innerHTML='<div style=&quot;display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);font-weight:700;&quot;>Banner image 1</div>';">
-        </div>
-      </div>
-      <button type="button" class="hero-carousel-arrow prev" aria-label="Previous banner slide" onclick="changeHeroSlide(-1)">‹</button>
-      <button type="button" class="hero-carousel-arrow next" aria-label="Next banner slide" onclick="changeHeroSlide(1)">›</button>
-      <div class="hero-carousel-dots"></div>
-    </div>
-
     <section class="seo-intro" aria-labelledby="seo-main-heading">
-      <h1 id="seo-main-heading">Drinking Water Delivery in Bommasandra, Bangalore</h1>
+      <h1 id="seo-main-heading">Water Delivery in Bommasandra</h1>
     </section>
 
     <div id="catalogue">
@@ -135,6 +139,18 @@
         </div>
       </div>
 
+      <details class="bulk-savings-banner" id="bulk-savings-banner" hidden>
+        <summary>
+          <span class="bulk-offer-icon" aria-hidden="true">%</span>
+          <span class="bulk-savings-copy">
+            <strong id="bulk-savings-headline"></strong>
+            <small id="bulk-savings-summary"></small>
+          </span>
+          <span class="bulk-savings-chevron" aria-hidden="true"></span>
+        </summary>
+        <p id="bulk-savings-details"></p>
+      </details>
+
       <div class="water-grid">
 
         <!-- ================= BISLERI PRODUCTS ================= -->
@@ -142,7 +158,7 @@
         
         <div class="water-card" data-category="water" data-name="Bisleri 20L Can" data-price="100" data-mrp="100">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bisleri-20l-1.png.webp","images/bisleri-20l-2.png"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-20l-1-storefront.webp","images/bisleri-20l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -169,7 +185,7 @@
 
         <div class="water-card" data-category="water" data-name="Bisleri 1L Case" data-price="180" data-mrp="240" data-case-qty="12">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bisleri-1l-1.png.webp","images/Bislery-1l-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-1l-1-storefront.webp","images/bisleri-1l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -196,7 +212,7 @@
 
         <div class="water-card" data-category="water" data-name="Kinley 1L Case" data-price="230" data-mrp="300" data-case-qty="15">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/kinley-1l-1.png","images/kinley-1l-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/kinley-1l-1.png","images/kinley-1l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -223,7 +239,7 @@
 
         <div class="water-card" data-category="water" data-name="Bisleri 2L Case" data-price="250" data-mrp="270" data-case-qty="9">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/Bislery-2l-1.png.webp","images/Bislery-2l-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-2l-1-storefront.webp","images/bisleri-2l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -275,9 +291,9 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bailey 1L Case" data-price="190" data-mrp="240" data-case-qty="12">
+        <div class="water-card" data-category="water" data-name="Bailey 1L Case" data-price="230">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bailley-1l-1.png.webp","images/bailley-1l-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/bailley-1l-1-storefront.webp","images/bailley-1l-2.png"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -287,10 +303,10 @@
 
             <span class="badge-type">Bailley • WATER CASE</span>
             <div class="water-title">Bailley 1L Case</div>
-            <div class="water-desc">A value pack of 12 Bailley 1-litre bottles, ideal for homes, offices, meetings and events. Get convenient bulk hydration at just ₹15.83 per bottle.</div>
+            <div class="water-desc">A convenient case of one-litre Bailley packaged drinking water bottles, suitable for families, offices and everyday hydration.</div>
           </div>
 
-          <div class="water-price-block"><div class="water-price-top"><span class="water-mrp">₹240.00</span><span class="water-savings">Save ₹50.00</span></div><div class="water-price">₹190.00 <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ case</span></div><span class="water-case-meta">12 pcs · ₹15.83 each</span></div>
+          <div class="water-price-block"><div class="water-price-top" hidden><span class="water-mrp"></span><span class="water-savings"></span></div><div class="water-price">₹230 <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ case</span></div></div>
 
           <div class="card-bottom">
             <button type="button" class="card-qty-btn" aria-label="Decrease quantity" onclick="changeCardQty(this, -1)">−</button>
@@ -329,9 +345,9 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bisleri 500ml Case" data-price="135" data-mrp="144" data-case-qty="24">
+        <div class="water-card" data-category="water" data-name="Bisleri 500ml Case" data-price="200" data-mrp="240" data-case-qty="24">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bisleri-500ml-1.png","images/Bislery-500l-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-500ml-1.png","images/bisleri-500ml-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -341,10 +357,10 @@
 
             <span class="badge-type">BISLERI • WATER CASE</span>
             <div class="water-title">Bisleri 500ml Case (24 pcs)</div>
-            <div class="water-desc">A value pack of 24 Bisleri 500ml bottles, ideal for offices, meetings, events, travel and group gatherings.</div>
+            <div class="water-desc">A pack of 24 half-litre bottles, perfect for travel, meetings, events and on-the-go hydration.</div>
           </div>
 
-          <div class="water-price-block"><div class="water-price-top"><span class="water-mrp">₹144.00</span><span class="water-savings">Save ₹9.00</span></div><div class="water-price">₹135.00 <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ case</span></div><span class="water-case-meta">24 pcs · ₹5.63 each</span></div>
+          <div class="water-price-block"><div class="water-price-top"><span class="water-mrp">₹240.00</span><span class="water-savings">Save ₹40.00</span></div><div class="water-price">₹200.00 <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ case</span></div><span class="water-case-meta">24 pcs · ₹8.33 each</span></div>
 
           <div class="card-bottom">
             <button type="button" class="card-qty-btn" aria-label="Decrease quantity" onclick="changeCardQty(this, -1)">−</button>
@@ -356,33 +372,9 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bisleri 250ml Case" data-price="140" data-mrp="144" data-case-qty="24">
+        <div class="water-card" data-category="water" data-name="Bisleri 10L Can" data-price="130" data-mrp="130">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/Bislery-250ML-1.png.webp","images/Bislery-250ML-2.png.webp"]'>
-              <div class="product-image-track"></div>
-              <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
-              <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
-              <div class="product-carousel-dots"></div>
-              <div class="product-image-count"></div>
-            </div>
-            <span class="badge-type">BISLERI • WATER CASE</span>
-            <div class="water-title">Bisleri 250ml Case (24 pcs)</div>
-            <div class="water-desc">A convenient case of 24 Bisleri 250ml packaged drinking water bottles.</div>
-          </div>
-          <div class="water-price-block"><div class="water-price-top"><span class="water-mrp">₹144.00</span><span class="water-savings">Save ₹4.00</span></div><div class="water-price">₹140.00 <span style="font-size:.75rem;color:var(--text-muted);font-weight:600;">/ case</span></div><span class="water-case-meta">24 pcs · ₹5.83 each</span></div>
-          <div class="card-bottom">
-            <button type="button" class="card-qty-btn" aria-label="Decrease quantity" onclick="changeCardQty(this, -1)">−</button>
-            <button type="button" class="add-cart-btn" onclick="addToCart(this)">
-              <span class="card-add-label">Add</span>
-              <span class="card-qty-value" aria-live="polite">1</span>
-            </button>
-            <button type="button" class="card-qty-btn" aria-label="Increase quantity" onclick="changeCardQty(this, 1)">+</button>
-          </div>
-        </div>
-
-        <div class="water-card" data-category="water" data-name="Bisleri 10L Can" data-price="125" data-mrp="130">
-          <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bisleri-10l-1.png","images/Bislery-10l-2.png.png"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-10l-1-storefront.webp","images/bisleri-10l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -407,9 +399,9 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bailey 10L Can" data-price="115" data-mrp="120">
+        <div class="water-card" data-category="water" data-name="Bailey 10L Can" data-price="120" data-mrp="120">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/bailley-10l-1.png","images/bailley-10l-2.png"]'>
+            <div class="product-image-carousel" data-images='["images/bailley-10l-1-storefront.webp","images/bailley-10l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -434,9 +426,9 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bisleri 5L Bottle" data-price="75" data-mrp="80">
+        <div class="water-card" data-category="water" data-name="Bisleri 5L Bottle" data-price="80" data-mrp="80">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/Bislery-5l-1.webp","images/Bislery-5l-2.webp"]'>
+            <div class="product-image-carousel" data-images='["images/bisleri-5l-1-storefront.webp","images/bisleri-5l-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -461,7 +453,7 @@
           </div>
         </div>
 
-        <div class="water-card" data-category="water" data-name="Bailey 5L Can" data-price="75" data-mrp="70">
+        <div class="water-card" data-category="water" data-name="Bailey 5L Can" data-price="70" data-mrp="70">
           <div class="product-clickable-area" onclick="openProductModal(this)">
             <div class="product-image-carousel" data-images='["images/bailley-5l-1.png","images/bailley-5l-2.png"]'>
               <div class="product-image-track"></div>
@@ -490,7 +482,7 @@
 
         <div class="water-card" data-category="accessories" data-name="Manual Water Dispenser Hand Pump" data-price="150" data-mrp="200">
           <div class="product-clickable-area" onclick="openProductModal(this)">
-            <div class="product-image-carousel" data-images='["images/hand-pump-1.png.webp","images/hand-pump-2.png.webp"]'>
+            <div class="product-image-carousel" data-images='["images/hand-pump-1-storefront.webp","images/hand-pump-2-storefront.webp"]'>
               <div class="product-image-track"></div>
               <button type="button" class="product-carousel-arrow prev" aria-label="Previous image" onclick="event.stopPropagation(); changeProductImage(this, -1)">‹</button>
               <button type="button" class="product-carousel-arrow next" aria-label="Next image" onclick="event.stopPropagation(); changeProductImage(this, 1)">›</button>
@@ -607,15 +599,16 @@
 <aside class="cart-dock" aria-label="Shopping cart"><div class="cart-dock-inner"><a class="cart-dock-summary" href="cart.html"><span class="dock-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="26" height="26" aria-hidden="true"><path d="M2 3h3l3 13h11l3-10H6"/><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/></svg></span><span><strong><span data-cart-count>0</span> items · <span data-cart-total>₹0.00</span></strong><small>Your water, ready to go</small></span></a><a class="view-cart-button" href="cart.html">View cart <span aria-hidden="true">→</span></a></div></aside>
   <footer class="nb-footer">
 <div class="nb-footer-grid">
-<section class="nb-footer-brand"><a href="index.html"><img src="images/neerbeku-logo.png.webp" alt="NeerBeku" width="220" height="70"></a><h2>Your local drinking water delivery partner</h2><p>A water delivery service by <strong>Amrutha Store.</strong> Order packaged drinking water, water cans and dispenser accessories online for delivery in serviceable areas around Bommasandra.</p></section>
+<section class="nb-footer-brand"><a href="index.html"><img src="images/logo.png" alt="NeerBeku" width="220" height="70"></a><h2>Your local drinking water delivery partner</h2><p>A water delivery service by <strong>Amrutha Store.</strong> Order packaged drinking water, water cans and dispenser accessories online for delivery in serviceable areas around Bommasandra.</p></section>
 <section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 3 3 5-3 3a16 16 0 0 0 6 6l3-3 5 3v3C10 23 1 14 3 3Z"/></svg>Contact Us</h2><ul class="nb-contact-list">
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 3 3 5-3 3a16 16 0 0 0 6 6l3-3 5 3v3C10 23 1 14 3 3Z"/></svg><a href="tel:+916364636093">+91 63646 36093</a></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11a9 9 0 0 1-13 8l-5 2 2-5A9 9 0 1 1 21 11Z"/><path d="M8 9h8M8 13h5"/></svg><a href="https://wa.me/916364636093" target="_blank" rel="noopener noreferrer">Chat on WhatsApp ↗</a></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></svg><a href="mailto:neerbekuinfo@gmail.com">neerbekuinfo@gmail.com</a></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><span>Mon–Sun: 8:00 AM–8:00 PM<small>Order and delivery hours</small></span></li></ul></section>
 <section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>Our Service Area</h2><p><strong>Bommasandra, Bengaluru</strong></p><p>Selected nearby locations, subject to serviceability.</p><div class="nb-area-tags"><span>Bommasandra</span><span>Nearby areas</span></div><a class="nb-map-link" href="https://www.google.com/maps?q=12.815047,77.691037" target="_blank" rel="noopener noreferrer">View our location on Google Maps ↗</a></section>
-<section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 14 4-4M9 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m0 10a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-2 2"/></svg>Quick Links</h2><nav class="nb-policy-links" aria-label="Store policies">
-<a href="faq.html">Help &amp; FAQs <span>›</span></a><a href="policies.html#delivery">Delivery Policy <span>›</span></a><a href="policies.html#availability">Service Availability <span>›</span></a><a href="policies.html#hours">Operating Hours <span>›</span></a><a href="policies.html#jar">Jar Returns &amp; Refunds <span>›</span></a><a href="policies.html#inspection">Jar Inspection <span>›</span></a><a href="policies.html#contact">Contact Support <span>›</span></a><a href="admin.html">Store Admin <span>›</span></a></nav></section>
+<section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 14 4-4M9 16l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m0 10a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-2 2"/></svg>Quick Links</h2><nav class="nb-policy-links" aria-label="Store links">
+<a href="/track-order">Track an order</a>
+<a href="faq.html">Help &amp; FAQs <span>›</span></a><a href="policies.html#delivery">Delivery Policy <span>›</span></a><a href="policies.html#availability">Service Availability <span>›</span></a><a href="policies.html#hours">Operating Hours <span>›</span></a><a href="policies.html#jar">Jar Returns &amp; Refunds <span>›</span></a><a href="policies.html#inspection">Jar Inspection <span>›</span></a><a href="policies.html#contact">Contact Support <span>›</span></a></nav></section>
 <section><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6Z"/><path d="m8 12 3 3 5-6"/></svg>Business Info</h2><ul class="nb-contact-list"><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9 5 3h14l2 6M3 9h18v3H3ZM5 12v9h14v-9M9 21v-6h6v6"/></svg><span>Operated by: <strong>Amrutha Store</strong></span></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg><span>Bommasandra, Bengaluru</span></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg><span>Daily: 8:00 AM–8:00 PM</span></li></ul></section>
 </div>
 <div class="nb-footer-features">
@@ -628,9 +621,11 @@
 </footer>
 
   <script src="catalog.js"></script>
-  <script src="app.js"></script>
+  <script src="/order-tracking.js?v=3"></script>
+  <script src="app.js?v=first-row-images"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="location-picker.js"></script>
   <!-- Testing Staging Deployement env -->
+  <script src="/storefront-analytics.js?v=analytics-invite" defer></script>
 </body>
 </html>

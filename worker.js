@@ -2,14 +2,13 @@ const MAINTENANCE_HTML = "<!doctype html>\n<html lang=\"en\"><head><meta charset
 
 const DEFAULT_PRODUCT_PRICES = {
   "Bisleri 20L Can": { sellingPrice: 100, mrp: 100 },
-  "Bisleri 10L Can": { sellingPrice: 125, mrp: 130 },
-  "Bisleri 5L Bottle": { sellingPrice: 75, mrp: 80 },
+  "Bisleri 10L Can": { sellingPrice: 130, mrp: 130 },
+  "Bisleri 5L Bottle": { sellingPrice: 80, mrp: 80 },
   "Bisleri 2L Case": { sellingPrice: 250, mrp: 270 },
   "Bisleri 1L Case": { sellingPrice: 180, mrp: 240 },
   "Bisleri 500ml Case": { sellingPrice: 200, mrp: 240 },
-  "Bisleri 250ml Case": { sellingPrice: 140, mrp: 144 },
-  "Bailey 10L Can": { sellingPrice: 115, mrp: 120 },
-  "Bailey 5L Can": { sellingPrice: 75, mrp: 70 },
+  "Bailey 10L Can": { sellingPrice: 120, mrp: 120 },
+  "Bailey 5L Can": { sellingPrice: 70, mrp: 70 },
   "Bailey 2L Case": { sellingPrice: 240, mrp: 315 },
   "Bailey 1L Case": { sellingPrice: 230, mrp: 230 },
   "Kinley 2L Case": { sellingPrice: 240, mrp: 315 },
@@ -25,7 +24,6 @@ const PRODUCT_IDS = new Set([
   "Bisleri 2L Case",
   "Bisleri 1L Case",
   "Bisleri 500ml Case",
-  "Bisleri 250ml Case",
   "Bailey 10L Can",
   "Bailey 5L Can",
   "Bailey 2L Case",
@@ -137,6 +135,556 @@ async function hasAdminAccess(request, env) {
   return !!(user?.google_sub && email?.endsWith("@gmail.com") && approved.has(email));
 }
 
+const pushEncoder = new TextEncoder();
+function toPushBase64(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function dispatchStaffAllowed(email, env) {
+  const normalized = email?.toLowerCase();
+  const staff = (env.DISPATCH_GOOGLE_EMAILS || "").split(",").map(value => value.trim().toLowerCase());
+  return Boolean(normalized && (adminGoogleEmails(env).has(normalized) || staff.includes(normalized)));
+}
+const nativeTokenPattern = /^[A-Za-z0-9_.:-]{30,4096}$/;
+const googleMessagingOAuth = "https://oauth2.googleapis.com/token";
+let nativeAccessToken = null;
+
+function nativeMessagingConfig(env) {
+  try {
+    const value = JSON.parse(env.DISPATCH_FIREBASE_SERVICE_ACCOUNT || "null");
+    if (value?.type !== "service_account" || !/^[a-z][a-z0-9-]{4,29}$/.test(value.project_id || "") ||
+        !/^[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.gserviceaccount\.com$/.test(value.client_email || "") ||
+        typeof value.private_key !== "string" || !value.private_key.startsWith("-----BEGIN PRIVATE KEY-----")) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+const nativePushErrorText = {
+  signing: "Cloudflare could not read the Firebase sender key. Check that the entire private JSON was copied.",
+  oauth_network: "Cloudflare could not reach Google to authorize the Android alert after retrying.",
+  oauth_timeout: "Google did not respond in time to authorize the Android alert. Try again.",
+  oauth_invalid_grant: "Google rejected the Firebase sender key (invalid_grant). Check that its key is still active.",
+  oauth_unauthorized: "Google did not authorize the Firebase sender. Check the service account and its messaging role.",
+  oauth_redirect: "Google returned an unexpected redirect while authorizing the Android alert.",
+  oauth_rejected: "Google rejected the Firebase sender’s token request.",
+  messaging_sender_mismatch: "The Android app and Google sender belong to different Firebase projects.",
+  messaging_redirect: "Firebase returned an unexpected redirect while sending the Android test.",
+  messaging_network: "Google authorized the sender, but Cloudflare could not reach Firebase to send the test alert.",
+  messaging_403: "Google accepted the key but denied sending. Check that the sender has Firebase Cloud Messaging API Admin and the FCM API is enabled."
+};
+
+function nativePushError(code) {
+  const err = new Error(nativePushErrorText[code]);
+  err.nativePushCode = code;
+  return err;
+}
+
+async function nativeOAuthToken(service) {
+  const identity = service.project_id + ":" + service.client_email + ":" + (service.private_key_id || "");
+  const now = Math.floor(Date.now() / 1000);
+  if (nativeAccessToken?.identity === identity && nativeAccessToken.until > now + 60) return nativeAccessToken.token;
+  let assertion;
+  try {
+    const pem = service.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\n|\s/g, "");
+    const pkcs8 = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+    const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+    const key = await crypto.subtle.importKey("pkcs8", pkcs8, algorithm, false, ["sign"]);
+    const encode = value => toPushBase64(pushEncoder.encode(JSON.stringify(value)));
+    const header = { alg: "RS256", typ: "JWT" };
+    if (typeof service.private_key_id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(service.private_key_id)) {
+      header.kid = service.private_key_id;
+    }
+    const claims = encode(header) + "." + encode({
+      iss: service.client_email, aud: googleMessagingOAuth,
+      scope: "https://www.googleapis.com/auth/firebase.messaging", iat: now - 30, exp: now + 3300
+    });
+    const sign = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, pushEncoder.encode(claims)));
+    assertion = claims + "." + toPushBase64(sign);
+  } catch {
+    throw nativePushError("signing");
+  }
+  let lastFailure = "oauth_network";
+  const body = new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString();
+  for (const timeout of [5000, 10000]) {
+    const signal = AbortSignal.timeout(timeout);
+    let response, raw;
+    try {
+      // This Worker compatibility date does not support redirect: "error".
+      // Handle redirect statuses without forwarding signing credentials.
+      response = await fetch(googleMessagingOAuth, {
+        method: "POST", redirect: "manual", signal,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body
+      });
+      if (response.status === 429 || response.status >= 500) {
+        console.warn("Android alert OAuth HTTP failure", response.status);
+        lastFailure = "oauth_network";
+        if (response.body) await response.body.cancel().catch(() => {});
+        continue;
+      }
+      raw = await response.text();
+    } catch {
+      lastFailure = signal.aborted ? "oauth_timeout" : "oauth_network";
+      console.warn("Android alert OAuth transport failure", lastFailure);
+      continue;
+    }
+    if (response.status >= 300 && response.status < 400) throw nativePushError("oauth_redirect");
+    let result;
+    try { result = JSON.parse(raw); } catch { result = null; }
+    if (!response.ok || typeof result?.access_token !== "string" || !result.access_token) {
+      if (result?.error === "invalid_grant") throw nativePushError("oauth_invalid_grant");
+      if (["unauthorized_client", "invalid_client"].includes(result?.error) || response.status === 403) {
+        throw nativePushError("oauth_unauthorized");
+      }
+      throw nativePushError("oauth_rejected");
+    }
+    nativeAccessToken = { identity, token: result.access_token, until: now + (Number(result.expires_in) || 300) };
+    return nativeAccessToken.token;
+  }
+  throw nativePushError(lastFailure);
+}
+
+// Keep the push payload separate from checkout and Telegram data. In particular,
+// do not copy any customer, contact, address, location or free-text notes.
+const nativeTestSummary = {
+  order_ref: "NB-TEST-PREVIEW",
+  order_items: "2 × Bisleri 20L Can",
+  order_total: "₹232.00",
+  delivery_window: "10 AM–12 PM IST (sample)"
+};
+
+function nativeOrderSummary(order) {
+  const productLines = order.items.slice(0, 3).map(item =>
+    item.quantity + " × " + (Object.hasOwn(DEFAULT_PRODUCT_PRICES, item.productId) ? item.productId : "Store item")
+  );
+  if (order.items.length > 3) productLines.push("+" + (order.items.length - 3) + " more");
+  const window = /^(?:Today - |Tomorrow - )?(?:Morning \(8 AM–11 AM\)|Midday \(11 AM–2 PM\)|Afternoon \(2 PM–5 PM\)|Evening \(5 PM–8 PM\)) - (\d{4}-\d{2}-\d{2}) \(IST\)$/.exec(order.deliveryWindow);
+  const scheduled = /^(\d{4}-\d{2}-\d{2}) - (?:Morning \(8 AM–11 AM\)|Midday \(11 AM–2 PM\)|Afternoon \(2 PM–5 PM\)|Evening \(5 PM–8 PM\)) \(IST\)$/.test(order.deliveryWindow);
+  const delivery = window || scheduled
+    ? order.deliveryWindow.replace(/^(Today|Tomorrow) - /, "")
+    : order.deliveryWindow === "ASAP - Within 1-2 Hours" ? "ASAP · within 1–2 hours" : "";
+  return {
+    order_ref: order.orderId,
+    order_items: productLines.join(" · "),
+    order_total: "₹" + order.bill.slice(1),
+    delivery_window: delivery
+  };
+}
+
+async function nativePushForDevices(env, service, kind, target = null, summary = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const { results = [] } = await env.DB.prepare(
+    "SELECT p.device_token, p.token_hash, u.email FROM dispatch_native_devices p " +
+    "JOIN auth_sessions s ON s.token_hash = p.token_hash " +
+    "JOIN auth_users u ON u.google_sub = s.google_sub WHERE s.expires_at > ?" +
+    (target ? " AND p.device_token = ? AND p.token_hash = ?" : "")
+  ).bind(...(target ? [now, target.deviceToken, target.tokenHash] : [now])).all();
+  const devices = results.filter(row => dispatchStaffAllowed(row.email, env) && nativeTokenPattern.test(row.device_token));
+  if (!devices.length) return 0;
+  const accessToken = await nativeOAuthToken(service);
+  let accepted = 0;
+  let sendFailure = null;
+  for (let offset = 0; offset < devices.length; offset += 10) {
+    await Promise.all(devices.slice(offset, offset + 10).map(async row => {
+      try {
+        const response = await fetch("https://fcm.googleapis.com/v1/projects/" + service.project_id + "/messages:send", {
+          method: "POST", redirect: "manual", signal: AbortSignal.timeout(6000),
+          headers: { Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+          body: JSON.stringify({ message: { token: row.device_token, data: { kind, ...summary },
+            android: { priority: "HIGH", ttl: kind === "dispatch_test" ? "60s" : "300s" } } })
+        });
+        if (response.ok) {
+          accepted++;
+          return;
+        }
+        if (response.status >= 300 && response.status < 400) {
+          sendFailure = "messaging_redirect";
+          console.warn("Android order alert redirected", response.status);
+          if (response.body) await response.body.cancel().catch(() => {});
+          return;
+        }
+        const body = await response.json().catch(() => null);
+        const unregistered = body?.error?.details?.some(item => item.errorCode === "UNREGISTERED");
+        if (unregistered) {
+          await env.DB.prepare("DELETE FROM dispatch_native_devices WHERE device_token = ? AND token_hash = ?")
+            .bind(row.device_token, row.token_hash).run();
+        } else {
+          if (response.status === 401) nativeAccessToken = null;
+          if (response.status === 403) {
+            sendFailure = body?.error?.details?.some(item => item.errorCode === "SENDER_ID_MISMATCH")
+              ? "messaging_sender_mismatch" : "messaging_403";
+          }
+          console.warn("Android order alert rejected", response.status);
+        }
+      } catch {
+        sendFailure = "messaging_network";
+        console.warn("Android order alert was unavailable");
+      }
+    }));
+  }
+  if (!accepted && sendFailure && target) throw nativePushError(sendFailure);
+  return accepted;
+}
+
+async function getDispatchUser(request, env) {
+  const user = await getCurrentUser(request, env);
+  return dispatchStaffAllowed(user?.email, env) ? user : null;
+}
+
+const dispatchOrderId = /^[A-Za-z0-9_-]{3,80}$/;
+const dispatchDayPattern = /^\d{4}-\d{2}-\d{2}$/;
+const dispatchColumns = `o.order_id AS order_ref, o.created_at, o.customer_name, o.phone, o.address,
+  o.total_amount, o.delivery_window, o.items_json, o.order_json, d.*`;
+const dispatchJoin = `FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)`;
+const dispatchUndoSeconds = 30;
+const validDispatchIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 200 &&
+  new Set(ids).size === ids.length && ids.every(id => typeof id === "string" && dispatchOrderId.test(id));
+
+function dispatchOrder(row, shiftDay = '') {
+  const details = JSON.parse(row.order_json || "{}");
+  return {
+    id: row.order_ref, createdAt: row.created_at, name: row.customer_name, phone: row.phone,
+    address: row.address, items: JSON.parse(row.items_json || "[]"), total: row.total_amount,
+    window: row.delivery_window, latitude: details.latitude, longitude: details.longitude,
+    decision: row.decision, stage: row.fulfillment_stage, deliveryDay: row.delivery_day || null,
+    carryover: Boolean(shiftDay && row.delivery_day < shiftDay),
+    packed: JSON.parse(row.packed_items || "[]")
+  };
+}
+
+const trackingTokenPattern = /^[a-f0-9]{64}$/;
+
+function matchesTrackingHash(row, hash) {
+  if (!row || !hash) return false;
+  try { return JSON.parse(row.order_json).trackingHash === hash; }
+  catch { return false; }
+}
+
+const customerTrackingRows = `
+  SELECT o.order_id, o.order_json, o.created_at, o.delivery_window, o.items_json,
+         o.total_amount, o.address, d.decision, d.fulfillment_stage
+  FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+`;
+
+function customerTrackingStatus(row) {
+  const status = row.decision === "declined" ? "declined" :
+    row.decision === "accepted" ? (row.fulfillment_stage || "packing") : "received";
+  return { orderId: row.order_id, status, createdAt: row.created_at, deliveryWindow: row.delivery_window };
+}
+
+function accountOwnsOrder(row, user) {
+  if (!row || !user?.google_sub) return false;
+  try { return JSON.parse(row.order_json).trackingOwner === user.google_sub; }
+  catch { return false; }
+}
+
+async function latestAccountOrder(request, env) {
+  const user = await getCurrentUser(request, env);
+  if (!user) return json({ signedIn: false, order: null, clientId: env.GOOGLE_CLIENT_ID });
+  const row = await env.DB.prepare(customerTrackingRows + `
+    WHERE CASE WHEN json_valid(o.order_json) THEN json_extract(o.order_json, '$.trackingOwner') END = ?
+    ORDER BY o.created_at DESC, o.order_id DESC LIMIT 1
+  `).bind(user.google_sub).first();
+  return json({ signedIn: true, order: row ? customerTrackingStatus(row) : null });
+}
+
+async function trackOrder(request, env) {
+  const { orderId, token } = await request.json().catch(() => null) || {};
+  const notFound = () => json({ error: "This tracking link is unavailable." }, 404);
+  if (typeof orderId !== "string" || !dispatchOrderId.test(orderId)) return notFound();
+
+  const row = await env.DB.prepare(customerTrackingRows + " WHERE o.order_id = ?").bind(orderId).first();
+  if (typeof token === "string" && trackingTokenPattern.test(token)) {
+    if (!matchesTrackingHash(row, await sha256Hex(token))) return notFound();
+  } else {
+    const user = await getCurrentUser(request, env);
+    if (!user) return json({ error: "Sign in to track this order." }, 401);
+    if (!accountOwnsOrder(row, user)) return notFound();
+  }
+  let items = [];
+  try {
+    const savedItems = JSON.parse(row.items_json);
+    if (Array.isArray(savedItems)) items = savedItems.map(({ name, quantity }) => ({ name, quantity }));
+  } catch {}
+  return json({ ...customerTrackingStatus(row), items, total: row.total_amount, address: row.address });
+}
+
+async function dispatchApi(request, env, url, ctx) {
+  const user = await getDispatchUser(request, env);
+  if (url.pathname === "/api/dispatch/session" && request.method === "GET") {
+    return json({ signedIn: Boolean(user), clientId: env.GOOGLE_CLIENT_ID });
+  }
+  if (!user) return json({ error: "Sign in with an approved Google account." }, 401);
+
+  if (["/api/dispatch/native-device", "/api/dispatch/native-test"].includes(url.pathname) && request.method === "POST") {
+    const config = nativeMessagingConfig(env);
+    if (!config) return json({ error: "Native Android alerts are not configured yet." }, 503);
+    let data;
+    try { data = await request.json(); } catch { return json({ error: "Invalid device request." }, 400); }
+    const deviceToken = data?.deviceToken;
+    if (typeof deviceToken !== "string" || !nativeTokenPattern.test(deviceToken)) {
+      return json({ error: "Open the NeerBeku APK and allow notifications first." }, 400);
+    }
+    const tokenHash = await sha256Hex(readSessionToken(request));
+    if (url.pathname.endsWith("/native-device")) {
+      await env.DB.prepare("INSERT INTO dispatch_native_devices (device_token, token_hash) VALUES (?, ?) " +
+        "ON CONFLICT(device_token) DO UPDATE SET token_hash = excluded.token_hash").bind(deviceToken, tokenHash).run();
+      return json({ registered: true });
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const attempt = await env.DB.prepare("UPDATE dispatch_native_devices SET last_test_at = ? " +
+      "WHERE device_token = ? AND token_hash = ? AND last_test_at <= ?")
+      .bind(now, deviceToken, tokenHash, now - 20).run();
+    if (!attempt.meta?.changes) return json({ error: "Reopen the APK or wait 20 seconds before testing again." }, 409);
+    try {
+      const accepted = await nativePushForDevices(env, config, "dispatch_test", { deviceToken, tokenHash }, nativeTestSummary);
+      return accepted ? json({ accepted: true }) : json({ error: "Google did not accept the Android test alert." }, 502);
+    } catch (error) {
+      const code = error?.nativePushCode;
+      if (typeof code === "string" && Object.hasOwn(nativePushErrorText, code)) {
+        console.warn("Android test alert failed", code);
+        return json({ error: nativePushErrorText[code] }, 502);
+      }
+      console.warn("Android test alert failed", "dispatch_backend");
+      return json({ error: "Dispatch could not prepare the Android test. Try again." }, 502);
+    }
+  }
+
+  // Keep the existing placed-date endpoint compatible with older APKs.
+  if (url.pathname === "/api/dispatch/order" && request.method === "GET") {
+    const id = url.searchParams.get("id") || "";
+    if (!dispatchOrderId.test(id)) return json({ error: "Invalid order reference." }, 400);
+    const row = await env.DB.prepare(`SELECT ${dispatchColumns} ${dispatchJoin} WHERE o.order_id = ?`).bind(id).first();
+    return row ? json({ order: dispatchOrder(row) }) : json({ error: "Order not found." }, 404);
+  }
+
+  if (url.pathname === "/api/dispatch/orders" && request.method === "GET") {
+    const day = url.searchParams.get("day") || "";
+    const start = Date.parse(day + "T00:00:00+05:30") / 1000;
+    if (!dispatchDayPattern.test(day) || !Number.isSafeInteger(start) ||
+        new Date((start + 19800) * 1000).toISOString().slice(0, 10) !== day) {
+      return json({ error: "Invalid order date." }, 400);
+    }
+    const offset = Number(url.searchParams.get("offset") || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return json({ error: "Invalid page." }, 400);
+    const view = url.searchParams.get("view") || "placed";
+    if (view !== "placed" && view !== "shift") return json({ error: "Invalid order view." }, 400);
+    let results;
+    if (view === "shift") {
+      // Checkout stores one of two explicit IST date formats. ASAP and legacy
+      // unscheduled orders use their creation day; never interpret relative words.
+      ({ results } = await env.DB.prepare(`
+        WITH order_slots AS (
+          SELECT ${dispatchColumns},
+            CASE
+              WHEN o.delivery_window LIKE '____-__-__ - % (IST)' THEN substr(o.delivery_window, 1, 10)
+              WHEN o.delivery_window LIKE '% - ____-__-__ (IST)' THEN substr(o.delivery_window, -16, 10)
+            END AS slot_day
+          ${dispatchJoin}
+        ), shift_orders AS (
+          SELECT *, CASE WHEN date(slot_day, '+0 days') = slot_day THEN slot_day
+            ELSE date(created_at, 'unixepoch', '+330 minutes') END AS delivery_day
+          FROM order_slots
+        )
+        SELECT * FROM shift_orders
+        WHERE delivery_day = ?1 OR (delivery_day < ?1 AND
+          (decision IS NULL OR (decision = 'accepted' AND COALESCE(fulfillment_stage, 'packing') <> 'done')))
+        ORDER BY delivery_day,
+          CASE WHEN date(slot_day, '+0 days') <> slot_day OR slot_day IS NULL THEN 0
+               WHEN delivery_window LIKE '%Morning (%' THEN 1
+               WHEN delivery_window LIKE '%Midday (%' THEN 2
+               WHEN delivery_window LIKE '%Afternoon (%' THEN 3
+               WHEN delivery_window LIKE '%Evening (%' THEN 4 ELSE 0 END,
+          created_at, order_ref
+        LIMIT 101 OFFSET ?2`).bind(day, offset).all());
+    } else {
+      ({ results } = await env.DB.prepare(`
+        SELECT ${dispatchColumns} ${dispatchJoin}
+        WHERE o.created_at >= ? AND o.created_at < ?
+        ORDER BY o.created_at DESC, o.order_id DESC LIMIT 101 OFFSET ?`)
+        .bind(start, start + 86400, offset).all());
+    }
+    return json({
+      nextOffset: results.length > 100 ? offset + 100 : null,
+      orders: results.slice(0, 100).map(row => dispatchOrder(row, view === "shift" ? day : ""))
+    });
+  }
+
+  if (url.pathname === "/api/dispatch/batch-decision" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    const ids = data?.orderIds;
+    const validReasons = ["out_of_stock", "outside_area", "not_reachable", "other"];
+    if (!validDispatchIds(ids) ||
+        !["accepted", "declined"].includes(data?.decision) ||
+        (data.decision === "declined" ? !validReasons.includes(data.reason) : data.reason != null)) {
+      return json({ error: "Invalid orders, decision or decline reason." }, 400);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    // One conditional insert makes the batch all-or-nothing, including when
+    // someone else already moved an order after this operator selected it.
+    const decline = data.decision === "declined";
+    const receipt = decline ? null : crypto.randomUUID();
+    const statement = env.DB.prepare(`
+      WITH eligible AS (
+        SELECT o.order_id FROM json_each(?1) AS chosen
+        JOIN orders AS o ON o.order_id = chosen.value
+        LEFT JOIN dispatch_decisions AS d ON d.order_id = o.order_id
+        WHERE d.order_id IS NULL
+      )
+      INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at${decline ? ", decline_reason" : ", accept_receipt"})
+      SELECT order_id, ?2, ?3, ?4, ?6 FROM eligible
+      WHERE (SELECT COUNT(*) FROM eligible) = ?5`);
+    const args = [JSON.stringify(ids), data.decision, user.google_sub, now, ids.length];
+    args.push(decline ? data.reason : receipt);
+    const result = await statement.bind(...args).run();
+    if (result.meta?.changes !== ids.length) {
+      return json({ error: "An order changed. Nothing was moved; review the refreshed list." }, 409);
+    }
+    return json(receipt ? { updated: ids.length, receipt, undoSeconds: dispatchUndoSeconds } : { updated: ids.length });
+  }
+
+  if (url.pathname === "/api/dispatch/undo-accept" && request.method === "POST") {
+    const { receipt } = await request.json().catch(() => null) || {};
+    if (typeof receipt !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(receipt)) {
+      return json({ error: "Invalid acceptance receipt." }, 400);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    // Inspect the entire receipt in the same statement as the delete. A
+    // batch cannot be undone if any item was packed or any order moved on.
+    const result = await env.DB.prepare(`
+      DELETE FROM dispatch_decisions
+      WHERE accept_receipt = ?1 AND google_sub = ?2
+        AND NOT EXISTS (
+          SELECT 1 FROM dispatch_decisions AS blocked
+          WHERE blocked.accept_receipt = ?1
+            AND (blocked.google_sub <> ?2 OR blocked.decision <> 'accepted'
+              OR blocked.fulfillment_stage IS NOT NULL
+              OR json_array_length(blocked.packed_items) <> 0 OR blocked.decided_at < ?3)
+        )`).bind(receipt, user.google_sub, now - dispatchUndoSeconds).run();
+    const updated = result.meta?.changes || 0;
+    return updated ? json({ updated }) : json({ error: "Undo expired or packing has already started." }, 409);
+  }
+
+  if (url.pathname === "/api/dispatch/pack-item" && request.method === "POST") {
+    const { orderId, itemIndex, packed } = await request.json().catch(() => null) || {};
+    if (typeof orderId !== "string" || !dispatchOrderId.test(orderId) ||
+        !Number.isInteger(itemIndex) || itemIndex < 0 || itemIndex >= 50 || typeof packed !== "boolean") {
+      return json({ error: "Invalid packing item." }, 400);
+    }
+    const updated = await env.DB.prepare(`
+      UPDATE dispatch_decisions
+      SET packed_items = (
+        SELECT json_group_array(value) FROM (
+          SELECT value FROM json_each(packed_items) WHERE value <> ?2
+          UNION SELECT ?2 WHERE ?3 = 1 ORDER BY value
+        )
+      )
+      WHERE order_id = ?1 AND decision = 'accepted' AND fulfillment_stage IS NULL
+        AND ?2 < (SELECT json_array_length(items_json) FROM orders WHERE order_id = ?1)
+      RETURNING packed_items`).bind(orderId, itemIndex, Number(packed)).first();
+    return updated ? json({ packed: JSON.parse(updated.packed_items) }) :
+      json({ error: "This item is no longer available to pack." }, 409);
+  }
+
+  if (url.pathname === "/api/dispatch/packing-out" && request.method === "POST") {
+    const { orderIds } = await request.json().catch(() => null) || {};
+    if (!validDispatchIds(orderIds)) return json({ error: "Invalid packing group." }, 400);
+    const result = await env.DB.prepare(`
+      WITH eligible AS MATERIALIZED (
+        SELECT d.order_id FROM json_each(?1) AS chosen
+        JOIN dispatch_decisions AS d ON d.order_id = chosen.value
+        JOIN orders AS o ON o.order_id = d.order_id
+        WHERE d.decision = 'accepted' AND d.fulfillment_stage IS NULL
+          AND json_array_length(o.items_json) > 0
+          AND json_array_length(d.packed_items) = json_array_length(o.items_json)
+      )
+      UPDATE dispatch_decisions SET fulfillment_stage = 'out'
+      WHERE order_id IN (SELECT order_id FROM eligible)
+        AND (SELECT COUNT(*) FROM eligible) = ?2
+      `).bind(JSON.stringify(orderIds), orderIds.length).run();
+    return result.meta?.changes === orderIds.length ? json({ updated: orderIds.length }) :
+      json({ error: "Pack every item before moving the orders out for delivery." }, 409);
+  }
+
+  if (url.pathname === "/api/dispatch/decision" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    if (typeof data?.orderId !== "string" || !/^[A-Za-z0-9_-]{3,80}$/.test(data.orderId) ||
+        !["accepted", "declined"].includes(data.decision)) {
+      return json({ error: "Invalid order or decision." }, 400);
+    }
+    await env.DB.prepare(`
+      INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at)
+      SELECT order_id, ?, ?, ? FROM orders WHERE order_id = ?
+      ON CONFLICT(order_id) DO NOTHING`)
+      .bind(data.decision, user.google_sub, Math.floor(Date.now() / 1000), data.orderId).run();
+    const result = await env.DB.prepare("SELECT decision FROM dispatch_decisions WHERE order_id = ?")
+      .bind(data.orderId).first();
+    if (!result) return json({ error: "Order not found." }, 404);
+    return json(result, result.decision === data.decision ? 200 : 409);
+  }
+
+  if (url.pathname === "/api/dispatch/stage" && request.method === "POST") {
+    const data = await request.json().catch(() => null);
+    const previous = new Map([["out", "packing"], ["done", "out"]]).get(data?.stage);
+    if (!previous || typeof data?.orderId !== "string" || !/^[A-Za-z0-9_-]{3,80}$/.test(data.orderId)) {
+      return json({ error: "Invalid order or stage." }, 400);
+    }
+    const updated = await env.DB.prepare(`
+      UPDATE dispatch_decisions SET fulfillment_stage = ?
+      WHERE order_id = ? AND decision = 'accepted'
+        AND COALESCE(fulfillment_stage, 'packing') = ?
+      RETURNING fulfillment_stage AS stage`)
+      .bind(data.stage, data.orderId, previous).first();
+    if (updated) return json(updated);
+    const existing = await env.DB.prepare(
+      "SELECT fulfillment_stage AS stage FROM dispatch_decisions WHERE order_id = ? AND decision = 'accepted'"
+    ).bind(data.orderId).first();
+    return existing?.stage === data.stage
+      ? json(existing)
+      : json({ error: "This order is no longer at the expected stage." }, 409);
+  }
+
+  return json({ error: "Not found" }, 404);
+}
+
+// The server numbers orders NB-1001, NB-1002, ... Picking the number and saving
+// the order is one statement, so two orders can never share a number. The
+// tracking hash identifies one checkout attempt, so a retry saves nothing new.
+const insertNumberedOrder = `
+  WITH next AS (
+    SELECT 'NB-' || (COALESCE(MAX(CAST(substr(order_id, 4) AS INTEGER)), 1000) + 1) AS id
+    FROM orders WHERE order_id >= 'NB-0' AND order_id < 'NB-:'
+      AND substr(order_id, 4) NOT GLOB '*[^0-9]*'
+  )
+  INSERT INTO orders
+    (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
+  SELECT next.id, ?1, ?2, ?3, ?4, ?5, ?6, ?7, json_set(?8, '$.orderId', next.id), 'pending'
+  FROM next WHERE NOT EXISTS (
+    SELECT 1 FROM orders WHERE created_at >= ?1 - 172800 AND json_extract(order_json, '$.trackingHash') = ?9
+  )
+  RETURNING order_id`;
+
+// A fourth order while three are unfinished must be confirmed with the store.
+// Delivered and declined orders do not count, so regular reorders are unaffected.
+// Only the last 24 hours count, so an order nobody marked delivered cannot block
+// a regular customer for long.
+const MAX_OPEN_ORDERS_PER_PHONE = 3;
+
+async function openOrderLimit(order, env) {
+  const phone = order.phone.replace(/\D/g, "").slice(-10);
+  const { open } = await env.DB.prepare(`
+    SELECT COUNT(*) AS open FROM orders AS o LEFT JOIN dispatch_decisions AS d USING (order_id)
+    WHERE o.created_at >= ?
+      AND substr(replace(replace(replace(replace(replace(o.phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', ''), -10) = ?
+      AND (d.decision IS NULL OR (d.decision = 'accepted' AND COALESCE(d.fulfillment_stage, 'packing') <> 'done'))`)
+    .bind(Math.floor(Date.now() / 1000) - 86400, phone).first();
+  return open < MAX_OPEN_ORDERS_PER_PHONE ? null : json({
+    confirmOnWhatsApp: true,
+    error: `You already have ${open} orders on the way. Please confirm this one with us on WhatsApp.`
+  }, 429);
+}
+
 function normalizeOrder(data) {
   const orderId = String(data.orderId || data.orderID || "").trim();
   const name = String(data.name || "").trim();
@@ -146,7 +694,9 @@ function normalizeOrder(data) {
   const items = Array.isArray(data.items) ? data.items : [];
   const totalAmount = Number(String(data.bill || "").replace(/[^0-9.-]/g, ""));
 
-  if (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || !name || name.length > 120 ||
+  // Checkout no longer sends a number. Pages opened before that change still do,
+  // but they may not claim one from the server's own NB-1001 sequence.
+  if ((orderId && (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || /^NB-\d+$/.test(orderId))) || !name || name.length > 120 ||
       !/^[+0-9().\-\s]{6,32}$/.test(phone) || !address || address.length > 600 ||
       !deliveryWindow || deliveryWindow.length > 160 || !items.length || items.length > 50 ||
       !Number.isFinite(totalAmount) || totalAmount < 0 || totalAmount > 1e7) {
@@ -162,7 +712,7 @@ function normalizeOrder(data) {
     const lineTotal = Number(item?.lineTotal);
     if (!productId || productId.length > 120 || !itemName || itemName.length > 120 ||
         !Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 1e6 ||
-        !Number.isInteger(quantity) || quantity < 1 || quantity > 15 ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 500 ||
         !Number.isFinite(lineTotal) || lineTotal < 0 || lineTotal > 1e7) return null;
     normalizedItems.push({ productId, name: itemName, unitPrice, quantity, lineTotal });
   }
@@ -197,7 +747,6 @@ function normalizeOrder(data) {
     deliveryFee: Number(data.deliveryFee) || 0,
     handlingFee: Number(data.handlingFee) || 0,
     distanceKm,
-    selectedHub: String(data.selectedHub || ""),
     deliveryWindow,
     time: deliveryWindow,
     latitude,
@@ -231,54 +780,68 @@ function getHandlingFee(subtotal) {
 }
 
 async function deliveryRoute(data, env) {
-  if (!env.ORS_API_KEY) return json({ error: "Road distance service is not configured yet." }, 503);
-  const latitude = Number(data.latitude), longitude = Number(data.longitude);
+  if (!env.ORS_API_KEY) {
+    return json({ error: "Road distance service is not configured yet." }, 503);
+  }
+
   if (data.latitude === undefined || data.latitude === null || data.latitude === "" ||
-      data.longitude === undefined || data.longitude === "" ||
-      !Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+      data.longitude === undefined || data.longitude === null || data.longitude === "") {
+    return json({ error: "Choose a valid GPS or map location." }, 400);
+  }
+
+  const latitude = Number(data.latitude);
+  const longitude = Number(data.longitude);
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
       !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
     return json({ error: "Choose a valid GPS or map location." }, 400);
   }
 
-  const hubs = [
-    { id: "hub1", name: "Main Hub", latitude: 12.8097082, longitude: 77.6789059, products: "all" },
-    { id: "hub2", name: "Amrutha Supermarket Hub", latitude: 12.8151065, longitude: 77.6908506, products: "bisleri20l" }
-  ];
-  const results = await Promise.all(hubs.map(async hub => {
-    try {
-      const response = await fetch("https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson", {
-        method: "POST",
-        headers: { "Authorization": env.ORS_API_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ coordinates: [[hub.longitude, hub.latitude], [longitude, latitude]], instructions: false })
-      });
-      const data = await response.json();
-      const summary = data.features?.[0]?.properties?.summary;
-      const geometry = data.features?.[0]?.geometry;
-      if (!response.ok || !Number.isFinite(summary?.distance) || summary.distance <= 0 ||
-          geometry?.type !== "LineString" || !Array.isArray(geometry.coordinates)) return null;
-      return { id: hub.id, name: hub.name, distanceKm: Number((summary.distance / 1000).toFixed(3)),
-        distanceMeters: summary.distance, durationSeconds: Number.isFinite(summary.duration) ? summary.duration : null,
-        geometry: geometry.coordinates, withinServiceArea: summary.distance <= 5500, products: hub.products };
-    } catch { return null; }
-  }));
-  if (results.some(result => result === null)) {
-    return json({ error: "Could not calculate road distance from both delivery hubs. Please try again." }, 502);
+  let routeResponse;
+  try {
+    routeResponse = await fetch("https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson", {
+      method: "POST",
+      headers: {
+        "Authorization": env.ORS_API_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        coordinates: [[77.6789059, 12.8097082], [longitude, latitude]],
+        instructions: false
+      })
+    });
+  } catch {
+    return json({ error: "The road distance service is temporarily unavailable. Please try again." }, 502);
   }
-  const productNames = Array.isArray(data.productNames)
-    ? data.productNames.map(name => String(name))
-    : Array.isArray(data.items)
-      ? data.items.map(item => String(item?.productId || item?.name || ""))
-      : [];
-  const hub2Eligible = productNames.length > 0 && productNames.every(name => name === "Bisleri 20L Can");
-  const eligible = results.filter(hub => hub.id === "hub1" || hub2Eligible);
-  const selected = eligible.filter(hub => hub.withinServiceArea)
-    .sort((a, b) => a.distanceMeters - b.distanceMeters)[0] || null;
-  const nearest = eligible.slice().sort((a, b) => a.distanceMeters - b.distanceMeters)[0];
-  return json({ hubs: results, selectedHub: selected?.id || null,
-    distanceKm: selected?.distanceKm ?? nearest?.distanceKm ?? null,
-    distanceMeters: selected?.distanceMeters ?? null, durationSeconds: selected?.durationSeconds ?? null,
-    geometry: selected?.geometry ?? [], withinServiceArea: !!selected });
+
+  let routeData;
+  try {
+    routeData = await routeResponse.json();
+  } catch {
+    return json({ error: "Invalid response from road distance service." }, 502);
+  }
+
+  const feature = routeData.features?.[0];
+  const summary = feature?.properties?.summary;
+  const geometry = feature?.geometry;
+  if (!routeResponse.ok || !Number.isFinite(summary?.distance) ||
+      summary.distance <= 0 || geometry?.type !== "LineString" ||
+      !Array.isArray(geometry.coordinates) || geometry.coordinates.length < 2) {
+    return json({
+      error: "Could not calculate a road route for this location. Please adjust the map pin and try again."
+    }, 422);
+  }
+
+  const distanceMeters = summary.distance;
+  const distanceKm = distanceMeters / 1000;
+  return json({
+    distanceKm: Number(distanceKm.toFixed(3)),
+    distanceMeters,
+    durationSeconds: Number.isFinite(summary.duration) ? summary.duration : null,
+    geometry: geometry.coordinates,
+    withinServiceArea: distanceKm <= 5.5
+  });
 }
+
 const BULK_DISCOUNT_PRODUCTS = new Set([
   'Bisleri 20L Can', 'Bisleri 5L Bottle',
   'Bisleri 1L Case', 'Bisleri 2L Case', 'Bisleri 500ml Case',
@@ -287,13 +850,8 @@ const BULK_DISCOUNT_PRODUCTS = new Set([
 ]);
 const BULK_DISCOUNT_MIN_QTY = 5;
 const BULK_DISCOUNT_PER_UNIT = 5;
-const BULK_DISCOUNT_BY_PRODUCT = {
-  'Bisleri 5L Bottle': 3,
-  'Bailey 5L Can': 3
-};
-function getBulkDiscount(productId) {
-  return BULK_DISCOUNT_BY_PRODUCT[productId] ?? BULK_DISCOUNT_PER_UNIT;
-}
+const BULK_DISCOUNT_BY_PRODUCT = { 'Bisleri 5L Bottle': 3, 'Bailey 5L Can': 3 };
+function getBulkDiscount(productId) { return BULK_DISCOUNT_BY_PRODUCT[productId] ?? BULK_DISCOUNT_PER_UNIT; }
 async function validateOrderPricing(order, totalAmount, env) {
   const { results: overrides } = await env.DB.prepare("SELECT product_id, selling_price FROM product_prices").all();
   const { results: custom } = await env.DB.prepare("SELECT id, name, selling_price, available FROM custom_products").all();
@@ -362,13 +920,14 @@ async function validateOrderPricing(order, totalAmount, env) {
 
 async function notifyTelegram(order, siteOrigin, relay) {
   try {
+    const { trackingHash, trackingOwner, ...notification } = order;
     const response = await relay.fetch(TELEGRAM_ORDER_WORKER_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Origin": siteOrigin
       },
-      body: JSON.stringify(order),
+      body: JSON.stringify(notification),
       signal: AbortSignal.timeout(10000)
     });
     const result = await response.json().catch(() => null);
@@ -395,12 +954,14 @@ async function sendSavedOrderNotification(order, origin, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     const isDeliveryRouteTest = url.pathname === "/api/delivery/route" && request.method === "POST";
 
-    if (env.MAINTENANCE_MODE === "true" && !isDeliveryRouteTest) {
+    const isTracking = ["/track-order", "/track-order/", "/track-order.html", "/api/orders/track", "/api/orders/tracking-account"].includes(url.pathname);
+
+    if (env.MAINTENANCE_MODE === "true" && !isDeliveryRouteTest && !isTracking) {
       const headers = {
         "Cache-Control": "no-store, max-age=0",
         "X-Robots-Tag": "noindex"
@@ -417,7 +978,12 @@ export default {
 
 
     if (!url.pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(request);
+      const response = await env.ASSETS.fetch(request);
+      if (!url.pathname.startsWith("/dispatch") && !isTracking) return response;
+      const headers = new Headers(response.headers);
+      headers.set("Cache-Control", "no-cache");
+      headers.set("X-Robots-Tag", "noindex");
+      return new Response(response.body, { status: response.status, headers });
     }
 
     try {
@@ -428,6 +994,10 @@ export default {
       ) {
         return json({ error: "Invalid origin" }, 403);
       }
+
+      if (url.pathname.startsWith("/api/dispatch/")) return await dispatchApi(request, env, url, ctx);
+      if (url.pathname === "/api/orders/track" && request.method === "POST") return await trackOrder(request, env);
+      if (url.pathname === "/api/orders/tracking-account" && request.method === "GET") return await latestAccountOrder(request, env);
 
       if (url.pathname === "/api/delivery/route" && request.method === "POST") {
         let data;
@@ -622,34 +1192,57 @@ export default {
         if (!validated) return json({ error: "Please check the order details and try again." }, 400);
 
         const { order, totalAmount } = validated;
-        if (!["hub1", "hub2"].includes(order.selectedHub) ||
-            (order.selectedHub === "hub2" && order.items.some(item => item.productId !== "Bisleri 20L Can"))) {
-          return json({ error: "This delivery hub can fulfil Bisleri 20L cans only. Please update your cart or delivery address." }, 409);
-        }
-        const existing = await env.DB.prepare("SELECT telegram_status FROM orders WHERE order_id = ?")
-          .bind(order.orderId).first();
-        if (existing) {
-          return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
-        }
+        const trackingUser = await getCurrentUser(request, env);
+        const trackingOwner = trackingUser?.google_sub || null;
+        const trackingHash = typeof data.trackingToken === "string" && trackingTokenPattern.test(data.trackingToken)
+          ? await sha256Hex(data.trackingToken) : null;
+        if (!order.orderId && !trackingHash) return json({ error: "Please refresh the page and place your order again." }, 400);
+        const lookupExisting = () => order.orderId
+          ? env.DB.prepare("SELECT order_id, telegram_status, order_json FROM orders WHERE order_id = ?").bind(order.orderId).first()
+          : env.DB.prepare(`SELECT order_id, telegram_status, order_json FROM orders
+              WHERE created_at >= ? AND json_extract(order_json, '$.trackingHash') = ? LIMIT 1`)
+            .bind(Math.floor(Date.now() / 1000) - 172800, trackingHash).first();
+        const duplicateOrder = existing => {
+          // The same number from a different checkout is a clash, not a retry.
+          // Never tell that customer their order was saved.
+          if (!matchesTrackingHash(existing, trackingHash)) {
+            return json({ error: "Your order was not placed yet. Please refresh the page and try again." }, 409);
+          }
+          return json({ success: true, saved: true, duplicate: true,
+            telegramSent: existing.telegram_status === "sent", orderId: existing.order_id,
+            trackingAvailable: true, trackingAccount: accountOwnsOrder(existing, trackingUser) });
+        };
+        const existing = await lookupExisting();
+        if (existing) return duplicateOrder(existing);
+        const limitError = await openOrderLimit(order, env);
+        if (limitError) return limitError;
         const pricingError = await validateOrderPricing(order, totalAmount, env);
         if (pricingError) return pricingError;
         const now = Math.floor(Date.now() / 1000);
-        const inserted = await env.DB.prepare(`INSERT INTO orders
-          (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
-          ON CONFLICT(order_id) DO NOTHING`)
-          .bind(order.orderId, now, order.name, order.phone, order.address,
-            JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow, JSON.stringify(order)).run();
+        const values = [now, order.name, order.phone, order.address,
+          JSON.stringify(order.items), Number(order.bill.slice(1)), order.deliveryWindow,
+          JSON.stringify({ ...order, trackingHash, trackingOwner })];
+        const inserted = order.orderId
+          ? await env.DB.prepare(`INSERT INTO orders
+              (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+              ON CONFLICT(order_id) DO NOTHING RETURNING order_id`).bind(order.orderId, ...values).first()
+          : await env.DB.prepare(insertNumberedOrder).bind(...values, trackingHash).first();
 
-        if (!inserted.meta?.changes) {
-          const existing = await env.DB.prepare("SELECT telegram_status FROM orders WHERE order_id = ?")
-            .bind(order.orderId).first();
+        if (inserted) order.orderId = inserted.order_id;
+        else {
+          const existing = await lookupExisting();
           if (!existing) return json({ error: "Could not confirm that the order was saved. Please contact the store before retrying." }, 503);
-          return json({ success: true, saved: true, duplicate: true, telegramSent: existing.telegram_status === "sent", orderId: order.orderId });
+          return duplicateOrder(existing);
         }
 
+        const nativeConfig = nativeMessagingConfig(env);
+        if (nativeConfig) {
+          ctx.waitUntil(nativePushForDevices(env, nativeConfig, "dispatch_order", null, nativeOrderSummary(order))
+            .catch(() => console.warn("Native Android order push failed")));
+        }
         const telegramSent = await sendSavedOrderNotification(order, url.origin, env);
-        return json({ success: true, saved: true, telegramSent, orderId: order.orderId });
+        return json({ success: true, saved: true, telegramSent, orderId: order.orderId, trackingAvailable: Boolean(trackingOwner || trackingHash), trackingAccount: Boolean(trackingOwner) });
       }
 
       if (url.pathname === "/api/admin/orders/retry-telegram" && request.method === "POST") {
@@ -738,19 +1331,6 @@ export default {
         if(!row)return new Response("Not found",{status:404});
         return new Response(Uint8Array.from(atob(row.image_data),c=>c.charCodeAt(0)),{headers:{"Content-Type":row.image_mime,"Cache-Control":"public,max-age=3600","X-Content-Type-Options":"nosniff"}});
       }
-      if (url.pathname === "/api/products" && request.method === "GET") {
-        const { results } = await env.DB.prepare(
-          "SELECT id,name,brand,description,category,unit_label,selling_price,mrp,case_qty,available FROM custom_products ORDER BY sort_order,created_at"
-        ).all();
-        return json({ products: results.map(r => ({
-          id: r.id, name: r.name, brand: r.brand, description: r.description,
-          category: r.category, unitLabel: r.unit_label,
-          price: Number(r.selling_price), mrp: Number(r.mrp),
-          caseQty: r.case_qty == null ? null : Number(r.case_qty),
-          available: r.available === 1, image: "/api/product-image/" + encodeURIComponent(r.id)
-        })) });
-      }
-
       if(url.pathname==="/api/admin/products"&&request.method==="GET"){
         if(!(await hasAdminAccess(request,env)))return json({error:"Please log in again"},401);
         const {results}=await env.DB.prepare("SELECT id,name,brand,description,category,unit_label,selling_price,mrp,case_qty,available FROM custom_products ORDER BY sort_order,created_at").all();
@@ -783,7 +1363,7 @@ export default {
           }
         }
         const custom=await env.DB.prepare("SELECT id,selling_price,mrp FROM custom_products").all();
-        for(const r of custom.results){const value={sellingPrice:Number(r.selling_price),mrp:Number(r.mrp)};prices[r.id]=value;prices[r.name]=value;}
+        for(const r of custom.results)prices[r.id]={sellingPrice:Number(r.selling_price),mrp:Number(r.mrp)};
         return json({ prices });
       }
 
@@ -823,8 +1403,8 @@ export default {
         );
 
         for(const r of results)if(PRODUCT_IDS.has(r.product_id))stock[r.product_id]=r.available===1;
-        const custom=await env.DB.prepare("SELECT id,name,available FROM custom_products").all();
-        for(const r of custom.results){stock[r.id]=r.available===1;stock[r.name]=r.available===1;}
+        const custom=await env.DB.prepare("SELECT id,available FROM custom_products").all();
+        for(const r of custom.results)stock[r.id]=r.available===1;
         return json({stock});
       }
 
@@ -866,7 +1446,9 @@ export default {
       console.error("Worker request failed:", error);
       return json({ error: url.pathname === "/api/orders"
         ? "Order could not be saved. Please try again or call the store before placing another order."
-        : "Stock service unavailable" }, 503);
+        : ["/api/orders/track", "/api/orders/tracking-account"].includes(url.pathname) ? "Order tracking is temporarily unavailable."
+        : url.pathname.startsWith("/api/dispatch/") ? "Dispatch service unavailable. Try again."
+          : "Stock service unavailable" }, 503);
     }
   }
 };

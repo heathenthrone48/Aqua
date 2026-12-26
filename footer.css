@@ -1,4 +1,5 @@
 :root {
+  -webkit-tap-highlight-color: transparent;
   --public-page-background: linear-gradient(165deg, #e7f4ff, #f8fcff 46%, #eaf5ff);
   --public-header-background: linear-gradient(180deg, #c5e6ff, #dbf0ff 58%, transparent);
 }

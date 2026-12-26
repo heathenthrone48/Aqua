@@ -841,47 +841,40 @@
     }
 
     .hidden { display: none !important; }
-        /* Order confirmation */
-    .confirmation { max-width: 560px; margin: 0 auto; padding: 40px 28px; text-align: left; }
-    .confirm-icon {
-      width: 52px; height: 52px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0;
-      margin-bottom: 18px;
-    }
-    .confirmation h2 { color: var(--text); font-size: 1.6rem; font-weight: 800; margin-bottom: 8px; }
-    .confirm-lead { color: var(--text-muted); font-size: 0.95rem; line-height: 1.6; margin-bottom: 24px; }
-
-    .confirm-ref {
-      display: flex; flex-direction: column; gap: 4px;
-      padding: 16px 18px; margin-bottom: 24px;
-      background: rgba(255, 255, 255, 0.7);
-      border: 1px solid rgba(2, 132, 199, 0.25); border-left: 4px solid #0284c7;
-      border-radius: 10px;
-    }
-    .confirm-ref-label { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
-    .confirm-ref-code { font-size: 1.35rem; font-weight: 800; letter-spacing: 0.04em; color: #0369a1; font-variant-numeric: tabular-nums; }
-    .confirm-ref-note { font-size: 0.8rem; color: var(--text-muted); }
-
-    .confirm-summary { margin-bottom: 8px; }
-    .confirm-summary h3 { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
-    .confirm-item, .confirm-total { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; font-size: 0.92rem; border-bottom: 1px solid rgba(15, 23, 42, 0.08); }
-    .confirm-item span:last-child { font-variant-numeric: tabular-nums; }
-    .confirm-total { border-bottom: 0; border-top: 2px solid rgba(15, 23, 42, 0.15); font-weight: 700; }
-    .confirm-total strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
-
-    .confirm-details { margin: 16px 0 24px; }
-    .confirm-details > div { display: grid; grid-template-columns: 130px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid rgba(15, 23, 42, 0.08); font-size: 0.9rem; }
-    .confirm-details dt { color: var(--text-muted); font-weight: 600; }
-    .confirm-details dd { color: var(--text); overflow-wrap: anywhere; }
-
-    .confirm-help { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 20px; }
-    .confirm-help a { color: #0369a1; font-weight: 700; text-decoration: none; }
-    .confirm-help a:hover { text-decoration: underline; }
-    .confirm-btn { width: 100%; }
-    @media (max-width: 480px) {
-      .confirmation { padding: 28px 18px; }
-      .confirm-details > div { grid-template-columns: 1fr; gap: 2px; }
+    /* Order confirmation */
+    #thankyou-screen { max-width: 520px; padding: 20px 0 32px; }
+    .confirmation { overflow: hidden; border-radius: 24px; background: #fff; color: #001f4d; text-align: left; }
+    .confirm-top { padding: 28px 12px 0; background: #cdebfc; }
+    .confirm-top > :not(.confirm-ready) { margin-left: 8px; margin-right: 8px; }
+    .confirm-reference { display: flex; align-items: center; gap: 10px; color: #002f73; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+    .confirm-reference svg { flex: none; }
+    .confirm-top h1 { margin-top: 14px; color: #002f73; font-size: clamp(1.75rem, 8.7vw, 2.25rem); line-height: 1.1; font-weight: 800; letter-spacing: -.025em; text-wrap: balance; }
+    .confirm-lead { margin-top: 12px; font-size: 15px; line-height: 1.5; }
+    .confirm-ready { position: relative; z-index: 1; margin-top: 24px; padding: 4px 20px; border-radius: 20px; background: #fff; }
+    .confirm-ready-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px; align-items: center; gap: 8px; padding: 20px 0; }
+    .confirm-ready-row + .confirm-ready-row { border-top: 1px solid #d5e1ec; }
+    .confirm-ready-row p { margin-top: 6px; color: #475569; font-size: 15px; line-height: 1.45; }
+    .confirm-ready-row img { width: 72px; height: 92px; object-fit: contain; }
+    .confirm-cash { display: block; font-size: clamp(2.4rem, 13vw, 3.25rem); line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+    .confirm-jar-count { display: block; font-size: 1.6rem; line-height: 1.15; letter-spacing: -.02em; }
+    .confirm-wave { display: block; width: 100%; height: 100px; margin-top: -24px; }
+    .confirm-bottom { padding: 14px 20px 20px; }
+    .confirm-details { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px 16px; margin-bottom: 26px; font-size: 15px; line-height: 1.45; }
+    .confirm-details dt { color: #475569; }
+    .confirm-details dd { overflow-wrap: anywhere; }
+    .confirm-button { display: grid; place-items: center; min-height: 52px; margin-top: 10px; border: 1.5px solid #8cb9d6; border-radius: 27px; color: #0369a1; font-size: 16px; font-weight: 700; text-decoration: none; }
+    .confirm-button-primary { border-color: #0369a1; background: #0369a1; color: #fff; }
+    .confirm-call { display: grid; place-items: center; min-height: 44px; margin-top: 8px; color: #0369a1; font-size: 15px; font-weight: 700; text-decoration: none; }
+    .confirm-button:focus-visible, .confirm-call:focus-visible { outline: 3px solid #001f4d; outline-offset: 2px; }
+    #thankyou-screen [hidden] { display: none; }
+    .confirm-whatsapp { margin: auto; border: 0; }
+    .confirm-whatsapp::backdrop { background: rgba(11, 29, 47, .48); }
+    .confirm-whatsapp .cart-notice-confirm { display: grid; place-items: center; min-height: 50px; margin-top: 20px; background: #0f7a3d; text-align: center; text-decoration: none; }
+    .confirm-whatsapp .cart-notice-confirm:hover { background: #0b6131; }
+    .confirm-whatsapp-back { width: 100%; min-height: 46px; margin-top: 6px; border: 0; background: none; color: #0369a1; font-size: 15px; font-weight: 700; cursor: pointer; }
+    @media (max-width: 560px) {
+      #thankyou-screen { padding: 0; }
+      .confirmation { border-radius: 0; }
     }
 
     .site-footer {
@@ -1109,14 +1102,6 @@
 }
 
 
-/* Order confirmation summary styled like the compact NeerBeku order receipt. */
-.confirmation .confirm-summary-card{margin:20px 0 18px;padding:20px;border:1px solid #dce9f3;border-radius:16px;background:#fff;text-align:left}
-.confirm-summary-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.confirm-summary-top h3{margin:0;color:#142f49;font-size:18px;font-weight:800;letter-spacing:0;text-transform:none}
-.confirm-ready{padding:5px 9px;border-radius:999px;background:#e8f8ee;color:#17804b;font-size:10px;font-weight:800;white-space:nowrap}.confirm-payment-method{margin:0 0 18px;color:#63778a;font-size:12px}
-.confirm-section-title,.confirm-exchange h4,.confirm-delivery-charges h4{margin:0 0 10px;color:#173b58;font-size:13px;font-weight:800}.confirm-summary-card .confirm-item{padding:10px 0;border-bottom:1px solid #edf1f5;font-size:13px;color:#172f45}.confirm-summary-card .confirm-item span:last-child{font-weight:800;white-space:nowrap}
-.confirm-exchange{margin:16px 0;padding:15px 0;border-top:1px solid #e8eef3;border-bottom:1px solid #e8eef3}.confirm-exchange h4{margin-bottom:12px}.confirm-breakdown-row{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:7px 0;color:#607184;font-size:12px;line-height:1.45}.confirm-breakdown-row strong{color:#182f43;font-size:13px;font-weight:800;text-align:right;font-variant-numeric:tabular-nums}.confirm-breakdown-row .confirm-return-value{color:#16a05a}.confirm-exchange-note{margin:8px 0 0;color:#68798a;font-size:11px;line-height:1.5}
-.confirm-delivery-charges{margin:16px 0}.confirm-delivery-charges h4{margin-bottom:8px}.confirm-price-card{margin-top:16px;padding:14px 15px;border-radius:13px;background:#eef7ff;color:#1b4568}.confirm-price-card .confirm-breakdown-row{color:#244d70}.confirm-price-card .confirm-breakdown-row strong{color:#244d70}.confirm-price-card .confirm-total{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:9px;padding:14px 0 4px;border-top:1px solid #cbddeb;border-bottom:0;color:#152b3d;font-size:13px;font-weight:800}.confirm-price-card .confirm-total strong{color:#0086c9;font-size:22px;font-weight:900;white-space:nowrap}.confirm-price-card>small{display:block;color:#718398;font-size:10px}
-@media(max-width:480px){.confirmation .confirm-summary-card{padding:15px 13px}.confirm-summary-top h3{font-size:16px}.confirm-price-card .confirm-total strong{font-size:20px}}
 
 
 /* Consistent NEERBEKU storefront product-card typography */
@@ -1406,18 +1391,60 @@
   .shop-page .seo-support-copy p { font-size: .84rem; line-height: 1.6; }
 }
 
-
-/* Keep the dynamic bulk-discount note on its own full-width grid row.
-   Without an explicit span, its text expands the price column and pushes MRP outside the card. */
-.shop-page .water-card .water-price-block > .bulk-price-note {
-  grid-column: 1 / -1;
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  box-sizing: border-box;
-  display: block;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: normal;
-  line-height: 1.35;
+.analytics-settings {
+  margin: 12px auto;
+  padding-inline: 16px;
+  max-width: 720px;
+  color: #334155;
+  font-size: .85rem;
 }
+.analytics-settings summary { cursor: pointer; }
+.analytics-choice { padding: 12px 0; }
+.analytics-choice.analytics-prompt {
+  position: fixed;
+  inset: auto 12px max(12px, env(safe-area-inset-bottom));
+  z-index: 300;
+  max-width: 440px;
+  margin-inline: auto;
+  padding: 14px;
+  color: #233f58;
+  background: linear-gradient(150deg, #e0f2ff, #f8fcff 75%);
+  border: 1px solid #a9d2eb;
+  border-top: 4px solid #087bc1;
+  border-radius: 16px;
+  box-shadow: 0 8px 26px #12365b24;
+  font-size: .85rem;
+  line-height: 1.45;
+}
+.analytics-prompt h2 {
+  margin: 0 0 4px;
+  color: #12365b;
+  font-size: 1.1rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.analytics-prompt p { margin: 0; }
+.analytics-choice.analytics-prompt div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+}
+.analytics-choice div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.analytics-choice button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid #cfe7f3;
+  border-radius: 8px;
+  background: #f0f9ff;
+  color: #0c4a6e;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.analytics-choice.analytics-prompt button {
+  padding: 4px 8px;
+  background: #fff;
+  border-color: #a9d2eb;
+}
+.analytics-choice.analytics-prompt button:hover { background: #edf5fa; }

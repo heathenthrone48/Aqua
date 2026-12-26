@@ -1,3 +1,4 @@
+:root { -webkit-tap-highlight-color: transparent; }
     :root {
       --primary: #0284c7;
       --bg: #f8fafc;

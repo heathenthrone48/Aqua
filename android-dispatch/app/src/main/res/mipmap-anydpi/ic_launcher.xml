@@ -1,0 +1,10 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="48dp" android:height="48dp" android:gravity="center">
+        <shape>
+            <solid android:color="@color/launcher_background" />
+            <corners android:radius="11dp" />
+        </shape>
+    </item>
+    <item android:width="36dp" android:height="36dp" android:gravity="center"
+        android:drawable="@drawable/neerbeku_leaf" />
+</layer-list>
