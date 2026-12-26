@@ -651,11 +651,14 @@ async function dispatchApi(request, env, url, ctx) {
 // The server numbers orders NB-1001, NB-1002, ... Picking the number and saving
 // the order is one statement, so two orders can never share a number. The
 // tracking hash identifies one checkout attempt, so a retry saves nothing new.
-const insertNumberedOrder = `
+// Staging shares the live Telegram bot, whose buttons act on live orders, so
+// staging must never reuse a live number: it counts TEST-1001, TEST-1002, ...
+const orderPrefix = env => env.SITE_ENV === "staging" ? "TEST-" : "NB-";
+const insertNumberedOrder = prefix => `
   WITH next AS (
-    SELECT 'NB-' || (COALESCE(MAX(CAST(substr(order_id, 4) AS INTEGER)), 1000) + 1) AS id
-    FROM orders WHERE order_id >= 'NB-0' AND order_id < 'NB-:'
-      AND substr(order_id, 4) NOT GLOB '*[^0-9]*'
+    SELECT '${prefix}' || (COALESCE(MAX(CAST(substr(order_id, ${prefix.length + 1}) AS INTEGER)), 1000) + 1) AS id
+    FROM orders WHERE order_id >= '${prefix}0' AND order_id < '${prefix}:'
+      AND substr(order_id, ${prefix.length + 1}) NOT GLOB '*[^0-9]*'
   )
   INSERT INTO orders
     (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
@@ -696,7 +699,7 @@ function normalizeOrder(data) {
 
   // Checkout no longer sends a number. Pages opened before that change still do,
   // but they may not claim one from the server's own NB-1001 sequence.
-  if ((orderId && (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || /^NB-\d+$/.test(orderId))) || !name || name.length > 120 ||
+  if ((orderId && (!/^[A-Za-z0-9_-]{3,80}$/.test(orderId) || /^(NB|TEST)-\d+$/.test(orderId))) || !name || name.length > 120 ||
       !/^[+0-9().\-\s]{6,32}$/.test(phone) || !address || address.length > 600 ||
       !deliveryWindow || deliveryWindow.length > 160 || !items.length || items.length > 50 ||
       !Number.isFinite(totalAmount) || totalAmount < 0 || totalAmount > 1e7) {
@@ -921,6 +924,7 @@ async function validateOrderPricing(order, totalAmount, env) {
 async function notifyTelegram(order, siteOrigin, relay) {
   try {
     const { trackingHash, trackingOwner, ...notification } = order;
+    if (/^TEST-\d+$/.test(order.orderId)) notification.name = `TEST, do not deliver: ${order.name}`;
     const response = await relay.fetch(TELEGRAM_ORDER_WORKER_URL, {
       method: "POST",
       headers: {
@@ -1227,7 +1231,7 @@ export default {
               (order_id, created_at, customer_name, phone, address, items_json, total_amount, delivery_window, order_json, telegram_status)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
               ON CONFLICT(order_id) DO NOTHING RETURNING order_id`).bind(order.orderId, ...values).first()
-          : await env.DB.prepare(insertNumberedOrder).bind(...values, trackingHash).first();
+          : await env.DB.prepare(insertNumberedOrder(orderPrefix(env))).bind(...values, trackingHash).first();
 
         if (inserted) order.orderId = inserted.order_id;
         else {

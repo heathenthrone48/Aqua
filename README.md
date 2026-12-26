@@ -48,6 +48,18 @@ Customer / Admin  ->  Cloudflare Worker  ->  D1 database (stock)
 
 Checkout orders are sent to a separate Worker (`water-order-sms`) that handles notifications.
 
+## How changes go live
+
+```
+change  ->  staging branch  ->  staging site  ->  test on a phone  ->  approve and merge  ->  neerbeku.com
+```
+
+1. Put the change on the `staging` branch. The staging site updates by itself.
+2. Test it there. Test orders are numbered `TEST-1001` and say TEST in Telegram.
+3. Open the "Go live" pull request, approve it and merge it. The live site updates by itself.
+
+If something breaks, open the merged pull request and press **Revert**.
+
 ## Notes
 
 - The admin order log is stored in the browser, so it only shows orders from that same device.
