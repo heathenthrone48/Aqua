@@ -5,11 +5,17 @@ plugins {
 if (file('google-services.json').exists()) {
     apply plugin: 'com.google.gms.google-services'
 }
+def sideBySide = providers.gradleProperty('dispatchSideBySide').map { it.toBoolean() }.getOrElse(false)
+
 android {
     namespace 'com.neerbeku.team'
     compileSdk 35
     defaultConfig {
         applicationId 'com.neerbeku.team.dispatch.nativepush'
+        if (sideBySide) {
+            applicationIdSuffix '.next'
+        }
+        manifestPlaceholders = [dispatchAppLabel: sideBySide ? 'NeerBeku Dispatch Next' : 'NeerBeku Team']
         minSdk 24
         targetSdk 35
         versionCode 21
