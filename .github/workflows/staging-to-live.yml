@@ -1,0 +1,54 @@
+name: Staging to live
+on:
+  push:
+    branches: [staging]
+  pull_request:
+    branches: [main, staging]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/*.test.mjs
+
+  # Keeps one pull request open with everything on staging that is not live yet.
+  go-live:
+    name: Go live pull request
+    needs: tests
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Open it if there is something to release
+        run: |
+          changed=$(gh api "repos/$GH_REPO/compare/main...staging" --jq '.files | length')
+          if [ "$changed" = 0 ]; then echo "Nothing new for the live site."; exit 0; fi
+          open=$(gh pr list --base main --head staging --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then echo "Pull request #$open already covers this."; exit 0; fi
+          cat > body.md <<'EOF'
+          Everything here is already on the staging site. Merging makes it live on neerbeku.com.
+
+          **Check on the staging site, on a phone:**
+          - [ ] The thing that changed works
+          - [ ] A test order goes through and gets a TEST- number
+          - [ ] The order shows in Telegram marked TEST, and in Dispatch on staging
+
+          Then approve and press **Merge pull request**. Do not delete the staging branch.
+          EOF
+          gh pr create --base main --head staging --title "Go live: staging to neerbeku.com" --body-file body.md \
+            || echo "::warning::Could not open the pull request. Open it here: https://github.com/$GH_REPO/compare/main...staging"

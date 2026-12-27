@@ -43,7 +43,7 @@ async function store() {
     } finally { globalThis.fetch = original; }
   };
   const count = () => db.prepare('SELECT COUNT(*) AS n FROM orders').get().n;
-  return { db, place, sent, count };
+  return { db, env, place, sent, count };
 }
 
 test('orders are numbered one after another and the number is used everywhere', async () => {
@@ -111,4 +111,15 @@ test('one phone number can have three unfinished orders, and finishing one frees
   db.exec("INSERT INTO dispatch_decisions (order_id, decision, google_sub, decided_at, fulfillment_stage) VALUES ('NB-1001', 'accepted', 't', 1, 'done')");
   assert.equal((await place({ phone: phones[3], trackingToken: token(3) })).status, 200);
   assert.equal(count(), 5);
+});
+
+test('staging counts its own TEST numbers and marks the alert as a test', async () => {
+  const { env, place, sent } = await store();
+  env.SITE_ENV = 'staging';
+  assert.equal((await place({ trackingToken: token(1) })).orderId, 'TEST-1001');
+  assert.equal((await place({ trackingToken: token(2) })).orderId, 'TEST-1002');
+  assert.match(sent[0].name, /^TEST, do not deliver: /);
+  delete env.SITE_ENV;
+  assert.equal((await place({ phone: '9000000002', trackingToken: token(3) })).orderId, 'NB-1001');
+  assert.doesNotMatch(sent[2].name, /TEST/);
 });
